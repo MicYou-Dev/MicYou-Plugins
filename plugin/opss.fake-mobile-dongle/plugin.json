@@ -1,0 +1,63 @@
+{
+  "id": "opss.fake-mobile-dongle",
+  "name": "Fake Mobile Dongle",
+  "nameI18n": {
+    "en": "Fake Mobile Dongle",
+    "zh": "虚拟手机音频源",
+    "zh-CN": "虚拟手机音频源"
+  },
+  "version": "1.0.2",
+  "description": "Lets you feed the microphone connected to this computer directly into MicYou for processing.",
+  "descriptionI18n": {
+    "en": "Lets you feed the microphone connected to this computer directly into MicYou for processing.",
+    "zh": "让你可以直接使用本机连接的麦克风输入MicYou处理",
+    "zh-CN": "让你可以直接使用本机连接的麦克风输入MicYou处理"
+  },
+  "license": "Unlicense",
+  "runtime": "native",
+  "entry": "fake_mobile_dongle",
+  "platforms": [
+    "windows",
+    "linux"
+  ],
+  "arches": [
+    "x86_64"
+  ],
+  "apiVersion": 2,
+  "minHostVersion": "2.2.3",
+  "capabilities": [
+    "config.read",
+    "config.write",
+    "device.list"
+  ],
+  "kind": "utility",
+  "ui": {
+    "route": "panel",
+    "label": "Fake Mobile Dongle",
+    "panels": [
+      {
+        "id": "dongle",
+        "label": "Fake Mobile Dongle",
+        "entry": "panel.html"
+      }
+    ]
+  },
+  "config": {
+    "device": "",
+    "autoStart": true,
+    "status": {}
+  },
+  "keywords": [
+    "microphone",
+    "dsp",
+    "virtual-device",
+    "loopback",
+    "local-audio",
+    "audio-source"
+  ],
+  "repository": "https://github.com/OrientCOMPASS/fake-mobile-dongle",
+  "homepage": "https://github.com/OrientCOMPASS/fake-mobile-dongle",
+  "updateUrl": "https://github.com/OrientCOMPASS/fake-mobile-dongle/releases/latest/download/plugin.json",
+  "downloadUrl": "https://github.com/OrientCOMPASS/fake-mobile-dongle/releases/latest/download/plugin.zip",
+  "readmeUrl": "https://raw.githubusercontent.com/OrientCOMPASS/fake-mobile-dongle/refs/heads/main/README.md"
+}

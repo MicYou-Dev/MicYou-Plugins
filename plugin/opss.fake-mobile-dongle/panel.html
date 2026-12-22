@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Fake Mobile Dongle</title>
+<style>
+  /* MicYou injects Material 3 tokens as HSL component triples; wrap them in hsl(). */
+  :root {
+    color-scheme: var(--micyou-color-scheme, light dark);
+    --ok: #2fbf85;
+    --warn: #e6a23c;
+    --bad: hsl(var(--error, 0 55% 52%));
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 18px; background: transparent;
+    color: hsl(var(--on-surface, 215 15% 22%));
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
+  h1 { font-size: 19px; line-height: 1.3; margin: 0; }
+  .subtitle { margin: 3px 0 0; color: hsl(var(--on-surface-variant, 215 15% 46%)); font-size: 12px; }
+  h2 { margin: 0 0 10px; font-size: 11.5px; letter-spacing: .07em; text-transform: uppercase; color: hsl(var(--on-surface-variant, 215 15% 48%)); }
+  .chip {
+    flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+    border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
+    color: hsl(var(--on-surface-variant, 215 15% 42%));
+    background: color-mix(in srgb, hsl(var(--surface-container, 215 15% 92%)) 86%, transparent);
+    border: 1px solid hsl(var(--outline, 215 15% 80%));
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: hsl(var(--outline, 215 15% 72%)); flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 7px color-mix(in srgb, var(--ok) 70%, transparent); }
+  .dot.warn { background: var(--warn); }
+  .dot.err { background: var(--bad); }
+  .card {
+    margin-bottom: 11px; padding: 15px 16px; border-radius: 15px;
+    background: hsl(var(--surface-container, 215 15% 93%));
+    border: 1px solid hsl(var(--outline-variant, var(--outline, 215 15% 82%)));
+    box-shadow: 0 1px 0 hsl(var(--outline, 215 15% 80%) / .3);
+  }
+  .banner {
+    display: none; margin-bottom: 11px; padding: 9px 12px; border-radius: 11px; font-size: 12.5px;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+    color: hsl(var(--on-surface, 215 15% 22%));
+    background: color-mix(in srgb, var(--bad) 13%, hsl(var(--surface-container, 215 15% 93%)));
+    border: 1px solid color-mix(in srgb, var(--bad) 45%, hsl(var(--outline, 215 15% 80%)));
+  }
+  .banner.show { display: block; }
+  .status-top { display: flex; align-items: center; gap: 12px; margin-bottom: 13px; }
+  .orb {
+    flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+    color: hsl(var(--on-surface-variant, 215 15% 46%));
+    background: color-mix(in srgb, hsl(var(--outline, 215 15% 75%)) 28%, transparent);
+  }
+  .orb svg { width: 20px; height: 20px; display: block; }
+  .orb.on { color: color-mix(in srgb, var(--ok) 80%, hsl(var(--on-surface, 215 15% 22%))); background: color-mix(in srgb, var(--ok) 18%, transparent); }
+  .orb.warn { color: color-mix(in srgb, var(--warn) 78%, hsl(var(--on-surface, 215 15% 22%))); background: color-mix(in srgb, var(--warn) 18%, transparent); }
+  .orb.err { color: var(--bad); background: color-mix(in srgb, var(--bad) 16%, transparent); }
+  .orb.on svg { animation: breathe 1.8s ease-in-out infinite; }
+  @keyframes breathe { 0%, 100% { transform: scale(1); opacity: .9; } 50% { transform: scale(1.1); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .orb.on svg { animation: none; } }
+  #status-title { margin: 0; font-size: 16px; line-height: 1.35; }
+  #status-desc { margin: 2px 0 0; font-size: 12.5px; color: hsl(var(--on-surface-variant, 215 15% 45%)); }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  .metric {
+    min-width: 0; padding: 8px 10px; border-radius: 11px;
+    background: color-mix(in srgb, hsl(var(--surface, 215 15% 98%)) 72%, transparent);
+    border: 1px solid hsl(var(--outline-variant, var(--outline, 215 15% 84%)));
+  }
+  .metric .k { display: block; font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: hsl(var(--on-surface-variant, 215 15% 48%)); }
+  .metric .v { display: block; margin-top: 1px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+  .metric .v.num { font-variant-numeric: tabular-nums; }
+  .row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  .actions { margin-top: 13px; }
+  button {
+    font: inherit; font-weight: 600; padding: 8px 15px; border-radius: 11px; cursor: pointer;
+    border: 1px solid transparent; transition: filter .15s, opacity .15s;
+  }
+  button:hover:not(:disabled) { filter: brightness(1.05); }
+  button:disabled { opacity: .52; cursor: default; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid hsl(var(--primary, 215 45% 52%)); outline-offset: 2px; }
+  button.primary {
+    min-width: 104px; color: hsl(var(--on-primary, 0 0% 100%));
+    background: hsl(var(--primary, 215 45% 52%));
+    box-shadow: 0 4px 12px -4px color-mix(in srgb, hsl(var(--primary, 215 45% 52%)) 70%, transparent);
+  }
+  button.primary.stop {
+    color: hsl(var(--primary, 215 45% 52%)); background: color-mix(in srgb, hsl(var(--primary, 215 45% 52%)) 13%, transparent);
+    border-color: color-mix(in srgb, hsl(var(--primary, 215 45% 52%)) 42%, transparent); box-shadow: none;
+  }
+  button.soft {
+    color: hsl(var(--on-surface, 215 15% 25%)); background: hsl(var(--surface-bright, var(--surface, 215 15% 98%)) / .65);
+    border-color: hsl(var(--outline, 215 15% 80%));
+  }
+  button.icon { flex: none; padding: 8px 11px; background: transparent; color: hsl(var(--on-surface-variant, 215 15% 45%)); border-color: hsl(var(--outline, 215 15% 80%)); }
+  .hint { margin: 8px 0 0; font-size: 12px; color: hsl(var(--on-surface-variant, 215 15% 48%)); }
+  .field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: hsl(var(--on-surface-variant, 215 15% 42%)); }
+  select {
+    flex: 1; min-width: 0; width: 100%; padding: 8px 26px 8px 10px; border-radius: 10px; font: inherit; font-size: 13px; font-weight: 400;
+    color: hsl(var(--on-surface, 215 15% 22%)); background: hsl(var(--surface-bright, var(--surface, 215 15% 98%)) / .8);
+    border: 1px solid hsl(var(--outline, 215 15% 80%));
+  }
+  .check { display: inline-flex; align-items: center; gap: 8px; margin-top: 11px; font-size: 13px; color: hsl(var(--on-surface, 215 15% 25%)); cursor: pointer; }
+  input[type="checkbox"] { width: 16px; height: 16px; accent-color: hsl(var(--primary, 215 45% 52%)); }
+  .save-row { margin-top: 13px; }
+  .save-state { font-size: 12px; color: hsl(var(--on-surface-variant, 215 15% 46%)); min-height: 18px; overflow-wrap: anywhere; }
+  .save-state.ok { color: color-mix(in srgb, var(--ok) 72%, hsl(var(--on-surface, 215 15% 22%))); }
+  .save-state.err { color: var(--bad); }
+  footer { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 1px 3px 6px; font-size: 11.5px; color: hsl(var(--on-surface-variant, 215 15% 52%)); }
+  footer a { color: hsl(var(--primary, 215 45% 52%)); font-weight: 600; text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+  @media (max-width: 480px) { body { padding: 13px; } .card { padding: 13px; border-radius: 14px; } header { flex-direction: column; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Fake Mobile Dongle</h1>
+      <p class="subtitle" data-i18n="subtitle"></p>
+    </div>
+    <span class="chip"><span class="dot" id="host-dot"></span><span id="host-chip-text"></span></span>
+  </header>
+
+  <div id="banner" class="banner" role="alert"></div>
+
+  <section class="card" aria-live="polite">
+    <div class="status-top">
+      <span class="orb" id="orb">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="2.5" width="6" height="11.5" rx="3"></rect>
+          <path d="M5.5 10.5a6.5 6.5 0 0 0 13 0"></path>
+          <path d="M12 17v4.5M8.5 21.5h7"></path>
+        </svg>
+      </span>
+      <div>
+        <h2 id="status-title" style="text-transform:none;letter-spacing:0;margin:0;color:inherit;font-size:16px;"></h2>
+        <p id="status-desc"></p>
+      </div>
+    </div>
+    <div class="metrics">
+      <div class="metric"><span class="k" data-i18n="mMic"></span><span class="v" id="m-mic">—</span></div>
+      <div class="metric"><span class="k" data-i18n="mCapture"></span><span class="v num" id="m-capture">—</span></div>
+      <div class="metric"><span class="k" data-i18n="mOutput"></span><span class="v num">48 kHz · 2 ch · f32</span></div>
+      <div class="metric"><span class="k" data-i18n="mFrames"></span><span class="v num" id="m-frames">0</span></div>
+      <div class="metric"><span class="k" data-i18n="mDropped"></span><span class="v num" id="m-dropped">0</span></div>
+      <div class="metric"><span class="k" data-i18n="mUnderrun"></span><span class="v num" id="m-underrun">0</span></div>
+    </div>
+    <div class="row actions">
+      <button type="button" class="primary" id="btn-toggle" disabled>…</button>
+    </div>
+    <p class="hint" data-i18n="controlHint"></p>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="lSettings"></h2>
+    <div class="field">
+      <label for="device" data-i18n="lDevice"></label>
+      <div class="row" style="flex-wrap:nowrap;">
+        <select id="device" disabled></select>
+        <button type="button" class="icon" id="btn-scan" disabled title="Refresh" aria-label="Refresh input devices">↻</button>
+      </div>
+    </div>
+    <label class="check" for="autoStart">
+      <input type="checkbox" id="autoStart" checked disabled />
+      <span data-i18n="lAuto"></span>
+    </label>
+    <div class="row save-row">
+      <button type="button" class="soft" id="btn-save" disabled data-i18n="btnSave"></button>
+      <span id="save-state" class="save-state" role="status"></span>
+    </div>
+  </section>
+
+  <footer>
+    <span id="foot-ver">Fake Mobile Dongle</span>
+    <a href="#" id="repo-link">GitHub</a>
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var TEXT = {
+    en: {
+      subtitle: "Local microphone → MicYou DSP",
+      chipStopped: "Not connected", chipConnecting: "Waiting", chipStarting: "Opening", chipStreaming: "Connected", chipStandby: "Standby", chipError: "Error", chipWifiOnly: "Wi-Fi only",
+      titleStopped: "Stopped", titleConnecting: "Waiting for MicYou", titleStarting: "Opening microphone", titleStreaming: "Streaming to MicYou", titleStandby: "Real phone in use", titleError: "Capture failed", titleWifiOnly: "Use Wi-Fi mode",
+      descStopped: "Wi-Fi mode only. Press Start to connect.", descConnecting: "Start MicYou in Wi-Fi mode.", descStarting: "",
+      descStreaming: "MicYou is processing this microphone.", descStandby: "Resumes when the real phone disconnects.", descError: "Wi-Fi mode only. Fix the input device, then press Start.", descWifiOnly: "Only works in Wi-Fi mode.",
+      errUnknown: "Audio capture stopped unexpectedly.",
+      mMic: "Microphone", mCapture: "Capture", mOutput: "Output", mFrames: "Frames sent", mDropped: "Dropped frames", mUnderrun: "Padded frames",
+      btnStart: "Start", btnStop: "Stop", btnWorking: "Working…",
+      controlHint: "Start saves first. Stop releases the microphone.",
+      lSettings: "Microphone", lDevice: "Input device", lAuto: "Connect automatically when enabled",
+      btnSave: "Save", btnScan: "Refresh devices",
+      saving: "Saving…", saved: "Saved", saveFailed: "Save failed: {err}",
+      systemDefault: "System default", missingDevice: "Not detected: "
+    },
+    zh: {
+      subtitle: "本机麦克风 → MicYou DSP",
+      chipStopped: "未连接", chipConnecting: "等待", chipStarting: "打开中", chipStreaming: "已连接", chipStandby: "待机", chipError: "失败", chipWifiOnly: "仅限 Wi-Fi",
+      titleStopped: "已停止", titleConnecting: "等待 MicYou", titleStarting: "正在打开麦克风", titleStreaming: "正在推流", titleStandby: "真实手机优先", titleError: "采集失败", titleWifiOnly: "请使用 Wi-Fi 模式",
+      descStopped: "仅支持 Wi-Fi 模式，点击开始接入。", descConnecting: "请以 Wi-Fi 模式启动 MicYou。", descStarting: "",
+      descStreaming: "宿主正在处理本机麦克风。", descStandby: "真实手机断开后自动恢复。", descError: "仅支持 Wi-Fi 模式。修复后点击开始重试。", descWifiOnly: "虚拟源仅支持 Wi-Fi 模式。",
+      errUnknown: "音频采集意外停止。",
+      mMic: "麦克风", mCapture: "采集", mOutput: "输出", mFrames: "已发送帧", mDropped: "丢弃帧", mUnderrun: "补零帧",
+      btnStart: "开始", btnStop: "停止", btnWorking: "处理中…",
+      controlHint: "开始前自动保存；停止会释放麦克风。",
+      lSettings: "麦克风", lDevice: "输入设备", lAuto: "启用后自动接入",
+      btnSave: "保存", btnScan: "刷新设备列表",
+      saving: "保存中…", saved: "已保存", saveFailed: "保存失败：{err}",
+      systemDefault: "系统默认", missingDevice: "未检测到："
+    }
+  };
+
+  var PHASES = ["stopped", "connecting", "starting", "streaming", "standby", "error", "wifi_only"];
+  var ZH = (navigator.language || "").toLowerCase().indexOf("zh") === 0;
+  var cfg = {};
+  var loaded = false;
+  var busy = false;
+  var polling = false;
+  var pollTimer = null;
+
+  function t(key) {
+    var table = ZH ? TEXT.zh : TEXT.en;
+    return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : key;
+  }
+  function $(id) { return document.getElementById(id); }
+  function fmt(value) {
+    var n = Number(value);
+    if (!Number.isFinite(n)) n = 0;
+    try { return n.toLocaleString(ZH ? "zh-CN" : "en-US"); } catch (_) { return String(n); }
+  }
+  function setText(id, value) { $(id).textContent = String(value == null ? "" : value); }
+  function setSaveState(text, kind) {
+    var el = $("save-state");
+    el.textContent = text || "";
+    el.className = "save-state" + (kind ? " " + kind : "");
+  }
+
+  function call(api, args) {
+    return new Promise(function (resolve, reject) {
+      var id = "p" + Math.random().toString(36).slice(2);
+      function onMessage(event) {
+        var data = event.data;
+        if (!data || data.__micyou !== 1 || data.id !== id) return;
+        window.removeEventListener("message", onMessage);
+        if (data.ok) resolve(data.value);
+        else reject(new Error(String(data.error)));
+      }
+      window.addEventListener("message", onMessage);
+      window.parent.postMessage({ __micyou: 1, id: id, api: api, args: args || {} }, "*");
+    });
+  }
+
+  function applyStaticText() {
+    document.documentElement.lang = ZH ? "zh-CN" : "en";
+    var nodes = document.querySelectorAll("[data-i18n]");
+    for (var i = 0; i < nodes.length; i++) nodes[i].textContent = t(nodes[i].getAttribute("data-i18n"));
+    $("btn-save").textContent = t("btnSave");
+    $("btn-scan").title = t("btnScan");
+    $("btn-scan").setAttribute("aria-label", t("btnScan"));
+  }
+
+  function renderDevices(devices, wanted) {
+    var select = $("device");
+    var want = wanted == null ? "" : String(wanted);
+    var list = Array.isArray(devices) ? devices : [];
+    var seen = {};
+    select.innerHTML = "";
+    var def = document.createElement("option");
+    def.value = "";
+    def.textContent = t("systemDefault");
+    select.appendChild(def);
+    for (var i = 0; i < list.length; i++) {
+      var name = list[i] == null ? "" : String(list[i]);
+      if (!name || seen[name]) continue;
+      seen[name] = true;
+      var option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      select.appendChild(option);
+    }
+    if (want && !seen[want]) {
+      var missing = document.createElement("option");
+      missing.value = want;
+      missing.textContent = t("missingDevice") + want;
+      select.appendChild(missing);
+    }
+    select.value = want;
+  }
+
+  function fillForm() {
+    renderDevices(cfg.status && cfg.status.devices, cfg.device || "");
+    $("autoStart").checked = cfg.autoStart !== false;
+  }
+
+  function setToggleButton(phase) {
+    var button = $("btn-toggle");
+    button.disabled = busy || !loaded;
+    if (busy) { button.textContent = t("btnWorking"); return; }
+    var startable = phase === "stopped" || phase === "error" || !phase;
+    button.textContent = startable ? t("btnStart") : t("btnStop");
+    button.className = "primary" + (startable ? "" : " stop");
+  }
+
+  function setEnabled(enabled) {
+    ["btn-toggle", "btn-scan", "btn-save", "device", "autoStart"].forEach(function (id) {
+      $(id).disabled = !enabled;
+    });
+    if (enabled) setToggleButton(cfg.status && cfg.status.phase);
+  }
+
+  function phaseInfo(phase) {
+    return {
+      stopped: { title: "titleStopped", desc: "descStopped", chip: "chipStopped", dot: "", orb: "" },
+      connecting: { title: "titleConnecting", desc: "descConnecting", chip: "chipConnecting", dot: "warn", orb: "" },
+      starting: { title: "titleStarting", desc: "descStarting", chip: "chipStarting", dot: "warn", orb: "warn" },
+      streaming: { title: "titleStreaming", desc: "descStreaming", chip: "chipStreaming", dot: "on", orb: "on" },
+      standby: { title: "titleStandby", desc: "descStandby", chip: "chipStandby", dot: "warn", orb: "warn" },
+      error: { title: "titleError", desc: "descError", chip: "chipError", dot: "err", orb: "err" },
+      wifi_only: { title: "titleWifiOnly", desc: "descWifiOnly", chip: "chipWifiOnly", dot: "warn", orb: "warn" }
+    }[phase] || { title: "titleStopped", desc: "descStopped", chip: "chipStopped", dot: "", orb: "" };
+  }
+
+  function renderStatus(status) {
+    var s = status && typeof status === "object" ? status : {};
+    var phase = typeof s.phase === "string" && PHASES.indexOf(s.phase) >= 0 ? s.phase : "stopped";
+    var info = phaseInfo(phase);
+    setText("status-title", t(info.title));
+    setText("status-desc", t(info.desc));
+    setText("host-chip-text", t(info.chip));
+    $("host-dot").className = "dot" + (info.dot ? " " + info.dot : "");
+    $("orb").className = "orb" + (info.orb ? " " + info.orb : "");
+
+    var banner = $("banner");
+    var error = typeof s.error === "string" ? s.error.trim() : "";
+    if (phase === "error" && !error) error = t("errUnknown");
+    if (phase === "error" && error) { banner.textContent = error; banner.classList.add("show"); }
+    else { banner.textContent = ""; banner.classList.remove("show"); }
+
+    var active = phase === "streaming";
+    var mic = s.activeDevice || (cfg.device || t("systemDefault"));
+    setText("m-mic", active ? mic : "—");
+    var rate = Number(s.captureRate) || 0;
+    var ch = Number(s.captureChannels) || 0;
+    setText("m-capture", active && rate > 0 ? (rate + " Hz · " + ch + " ch") : "—");
+    setText("m-frames", fmt(s.framesSent));
+    setText("m-dropped", fmt(s.droppedOutputFrames));
+    setText("m-underrun", fmt(s.underrunFrames));
+    setText("foot-ver", "Fake Mobile Dongle " + String(s.version || cfg.version || ""));
+    if (loaded) setToggleButton(phase);
+  }
+
+  function poll() {
+    if (!loaded || polling) return Promise.resolve();
+    polling = true;
+    return call("get_config").then(function (value) {
+      cfg = value && typeof value === "object" ? value : {};
+      renderDevices(cfg.status && cfg.status.devices, $("device").value);
+      renderStatus(cfg.status);
+    }).catch(function () {}).then(function () { polling = false; });
+  }
+
+  function saveSettings() {
+    var payload = { device: $("device").value, autoStart: $("autoStart").checked };
+    setSaveState(t("saving"), "");
+    return Promise.all([
+      call("set_config", { key: "device", value: payload.device }),
+      call("set_config", { key: "autoStart", value: payload.autoStart })
+    ]).then(function () {
+      return call("trigger", { action: "apply", payload: null });
+    }).then(function () {
+      cfg.device = payload.device;
+      cfg.autoStart = payload.autoStart;
+      setSaveState(t("saved"), "ok");
+      return poll().then(function () { return true; });
+    }).catch(function (error) {
+      setSaveState(t("saveFailed").replace("{err}", String((error && error.message) || error)), "err");
+      return false;
+    });
+  }
+
+  function trigger(action) {
+    return call("trigger", { action: action, payload: null }).then(function () {
+      return poll();
+    }).catch(function (error) {
+      setSaveState(String((error && error.message) || error), "err");
+    });
+  }
+
+  function finishBusy() {
+    busy = false;
+    if (loaded) setEnabled(true);
+  }
+
+  function bind() {
+    $("btn-toggle").addEventListener("click", function () {
+      if (busy || !loaded) return;
+      var phase = cfg.status && cfg.status.phase;
+      busy = true;
+      setEnabled(false);
+      setToggleButton(phase);
+      if (phase === "stopped" || phase === "error" || !phase) {
+        saveSettings().then(function (ok) { if (ok) return trigger("start"); }).then(finishBusy, finishBusy);
+      } else {
+        trigger("stop").then(finishBusy, finishBusy);
+      }
+    });
+    $("btn-save").addEventListener("click", function () {
+      if (busy || !loaded) return;
+      busy = true;
+      setEnabled(false);
+      saveSettings().then(finishBusy, finishBusy);
+    });
+    $("btn-scan").addEventListener("click", function () {
+      if (!busy && loaded) void trigger("refresh");
+    });
+    $("repo-link").addEventListener("click", function (event) {
+      event.preventDefault();
+      if (!busy && loaded) void trigger("open_repo");
+    });
+  }
+
+  function load() {
+    return call("get_config").then(function (value) {
+      cfg = value && typeof value === "object" ? value : {};
+      loaded = true;
+      fillForm();
+      setEnabled(true);
+      renderStatus(cfg.status);
+      if (!pollTimer) pollTimer = setInterval(function () { void poll(); }, 500);
+      return true;
+    }).catch(function (error) {
+      setSaveState(String((error && error.message) || error), "err");
+      return false;
+    });
+  }
+
+  bind();
+  Promise.resolve().then(function () { return call("locale"); }).then(function (value) {
+    if (value) {
+      var locale = String(value).toLowerCase();
+      if (locale) ZH = locale.indexOf("zh") === 0;
+    }
+  }).catch(function () {}).then(function () {
+    applyStaticText();
+    return load();
+  });
+})();
+</script>
+</body>
+</html>
