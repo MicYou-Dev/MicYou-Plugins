@@ -1,14 +1,16 @@
-//! Persistent user configuration stored in MicYou's plugin config store.
+//! Plugin settings and read-only discovery of MicYou's local TCP port.
+//!
+//! The plugin only ever connects to the loopback interface. The port is not a
+//! plugin setting: it is read directly from the same `server.json` MicYou's
+//! GUI, CLI and TUI share, using the host's own directory rules.
 
 use crate::abi::Host;
 use serde_json::Value;
+use std::path::{Path, PathBuf};
 
-pub const DEFAULT_SERVER_HOST: &str = "127.0.0.1";
+pub const LOCAL_SERVER_HOST: &str = "127.0.0.1";
 pub const DEFAULT_SERVER_PORT: u16 = 8554;
-pub const DEFAULT_GAIN: f32 = 1.0;
-pub const MAX_GAIN: f32 = 4.0;
 pub const MAX_DEVICE_NAME_CHARS: usize = 512;
-pub const MAX_HOST_CHARS: usize = 255;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -16,11 +18,6 @@ pub struct Config {
     pub device: String,
     /// Connect automatically after the plugin is enabled / at startup.
     pub auto_start: bool,
-    /// Linear input trim applied before resampling.
-    pub gain: f32,
-    /// Loopback address of the local MicYou TCP control listener.
-    pub server_host: String,
-    pub server_port: u16,
 }
 
 impl Default for Config {
@@ -28,9 +25,6 @@ impl Default for Config {
         Self {
             device: String::new(),
             auto_start: true,
-            gain: DEFAULT_GAIN,
-            server_host: DEFAULT_SERVER_HOST.to_string(),
-            server_port: DEFAULT_SERVER_PORT,
         }
     }
 }
@@ -51,52 +45,67 @@ impl Config {
         if let Some(v) = json("autoStart").and_then(|v| v.as_bool()) {
             cfg.auto_start = v;
         }
-        if let Some(v) = json("gain").and_then(|v| value_f64(&v)) {
-            cfg.gain = v as f32;
-        }
-        if let Some(text) = json("serverHost").and_then(|v| v.as_str().map(str::to_owned)) {
-            cfg.server_host = text;
-        }
-        if let Some(v) = json("serverPort").and_then(|v| value_u64(&v)) {
-            cfg.server_port = v.min(u16::MAX as u64) as u16;
-        }
         cfg.normalize()
     }
 
     pub fn normalize(mut self) -> Self {
-        self.device = self.device.trim().chars().take(MAX_DEVICE_NAME_CHARS).collect();
-
-        let host = self.server_host.trim();
-        let valid_host = !host.is_empty()
-            && host.chars().count() <= MAX_HOST_CHARS
-            && !host.chars().any(|c| c.is_whitespace() || c.is_control());
-        self.server_host = if valid_host {
-            host.to_string()
-        } else {
-            DEFAULT_SERVER_HOST.to_string()
-        };
-
-        if self.server_port == 0 {
-            self.server_port = DEFAULT_SERVER_PORT;
-        }
-        if !self.gain.is_finite() {
-            self.gain = DEFAULT_GAIN;
-        }
-        self.gain = self.gain.clamp(0.0, MAX_GAIN);
+        self.device = self
+            .device
+            .trim()
+            .chars()
+            .take(MAX_DEVICE_NAME_CHARS)
+            .collect();
         self
     }
 }
 
-fn value_f64(value: &Value) -> Option<f64> {
-    value
-        .as_f64()
-        .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
+/// MicYou's shared config directory (mirrors `micyou_core::config::config_dir`).
+pub fn config_dir() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            return PathBuf::from(appdata).join("micyou");
+        }
+    }
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+        let dir = PathBuf::from(xdg).join("micyou");
+        if !dir.as_os_str().is_empty() {
+            return dir;
+        }
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    home.join(".config").join("micyou")
 }
 
-fn value_u64(value: &Value) -> Option<u64> {
-    value
-        .as_u64()
-        .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
+pub fn server_prefs_path() -> PathBuf {
+    config_dir().join("server.json")
+}
+
+/// The TCP port MicYou persists in `server.json`. Missing, unreadable or
+/// malformed configuration falls back to MicYou's own default port.
+pub fn server_port() -> u16 {
+    read_server_port_from(&server_prefs_path())
+}
+
+pub fn read_server_port_from(path: &Path) -> u16 {
+    match std::fs::read_to_string(path) {
+        Ok(text) => parse_server_port(&text),
+        Err(_) => DEFAULT_SERVER_PORT,
+    }
+}
+
+/// Parse only the persisted `port` field. Values outside 1..=65535 fall back
+/// to MicYou's default; host validation never starts a listener on port 0.
+pub fn parse_server_port(text: &str) -> u16 {
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|value| value.get("port").and_then(Value::as_u64))
+        .filter(|port| (1..=u16::MAX as u64).contains(port))
+        .map(|port| port as u16)
+        .unwrap_or(DEFAULT_SERVER_PORT)
 }
 
 #[cfg(test)]
@@ -104,52 +113,51 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_are_loopback_48k_trim_unity() {
+    fn defaults_are_default_input_and_auto_start() {
         let cfg = Config::default();
         assert_eq!(cfg.device, "");
         assert!(cfg.auto_start);
-        assert_eq!(cfg.gain, 1.0);
-        assert_eq!(cfg.server_host, "127.0.0.1");
-        assert_eq!(cfg.server_port, 8554);
     }
 
     #[test]
-    fn normalize_clamps_gain_and_rejects_bad_host_or_port() {
+    fn normalize_trims_device_name() {
         let cfg = Config {
             device: "  Mic (USB)  ".into(),
             auto_start: false,
-            gain: f32::NAN,
-            server_host: "bad host\n".into(),
-            server_port: 0,
         }
         .normalize();
         assert_eq!(cfg.device, "Mic (USB)");
         assert!(!cfg.auto_start);
-        assert_eq!(cfg.gain, 1.0);
-        assert_eq!(cfg.server_host, "127.0.0.1");
-        assert_eq!(cfg.server_port, 8554);
+    }
 
-        let high = Config {
-            gain: 99.0,
-            ..Config::default()
-        }
-        .normalize();
-        assert_eq!(high.gain, MAX_GAIN);
+    #[test]
+    fn reads_port_from_micoy_server_json_without_any_plugin_setting() {
+        let text = r#"{"port":9123,"webPort":8443,"mode":"wifi","bindAddress":"0.0.0.0","autoBind":true,"outputDevice":"","muteSync":true}"#;
+        assert_eq!(parse_server_port(text), 9123);
+        assert_eq!(parse_server_port(r#"{"port": 8555}"#), 8555);
+        assert_eq!(parse_server_port(r#"{"port": 65535}"#), 65535);
+    }
 
-        let negative = Config {
-            gain: -2.0,
-            ..Config::default()
-        }
-        .normalize();
-        assert_eq!(negative.gain, 0.0);
+    #[test]
+    fn missing_or_invalid_port_uses_micoy_default() {
+        assert_eq!(parse_server_port(""), DEFAULT_SERVER_PORT);
+        assert_eq!(parse_server_port("not json"), DEFAULT_SERVER_PORT);
+        assert_eq!(parse_server_port("{}"), DEFAULT_SERVER_PORT);
+        assert_eq!(parse_server_port(r#"{"port":"9000"}"#), DEFAULT_SERVER_PORT);
+        assert_eq!(parse_server_port(r#"{"port":0}"#), DEFAULT_SERVER_PORT);
+        assert_eq!(parse_server_port(r#"{"port":65536}"#), DEFAULT_SERVER_PORT);
+        assert_eq!(parse_server_port(r#"{"port":-1}"#), DEFAULT_SERVER_PORT);
+        assert_eq!(parse_server_port(r#"{"port":1.5}"#), DEFAULT_SERVER_PORT);
+        let missing = std::env::temp_dir().join("fm-dongle-missing-server.json");
+        let _ = std::fs::remove_file(&missing);
+        assert_eq!(read_server_port_from(&missing), DEFAULT_SERVER_PORT);
+    }
 
-        let ipv6 = Config {
-            server_host: "::1".into(),
-            server_port: 9000,
-            ..Config::default()
-        }
-        .normalize();
-        assert_eq!(ipv6.server_host, "::1");
-        assert_eq!(ipv6.server_port, 9000);
+    #[test]
+    fn server_file_port_overrides_default() {
+        let path = std::env::temp_dir().join(format!("fm-dongle-server-{}.json", std::process::id()));
+        std::fs::write(&path, r#"{"port": 19001, "mode": "wifi"}"#).unwrap();
+        assert_eq!(read_server_port_from(&path), 19001);
+        let _ = std::fs::remove_file(&path);
     }
 }

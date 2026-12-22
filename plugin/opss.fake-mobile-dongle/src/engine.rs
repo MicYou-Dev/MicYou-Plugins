@@ -271,9 +271,6 @@ impl Engine {
             "underrunFrames": underrun,
             "reconnects": reconnects,
             "error": text.error,
-            "detail": text.detail,
-            "serverHost": config.server_host,
-            "serverPort": config.server_port,
             "devices": devices,
             "version": env!("CARGO_PKG_VERSION")
         });
@@ -298,7 +295,6 @@ impl Clone for StatusText {
         Self {
             capture_device: self.capture_device.clone(),
             error: self.error.clone(),
-            detail: self.detail.clone(),
         }
     }
 }
@@ -370,7 +366,6 @@ fn supervisor_loop(rx: Receiver<Command>, shared: Arc<Shared>) {
                 } else {
                     stop_active(&mut active);
                     shared.capture_active.store(false, Ordering::Release);
-                    shared.clear_detail();
                     shared.clear_error();
                     shared.set_phase(PHASE_STOPPED);
                 }

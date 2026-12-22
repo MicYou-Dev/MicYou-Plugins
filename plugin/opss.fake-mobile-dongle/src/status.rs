@@ -31,9 +31,6 @@ pub struct StatusText {
     pub capture_device: String,
     /// Fatal capture error shown prominently in the panel.
     pub error: String,
-    /// Non-fatal diagnostic (for example the last connection error while
-    /// retrying the local MicYou listener).
-    pub detail: String,
 }
 
 pub struct Shared {
@@ -92,20 +89,12 @@ impl Shared {
         self.text().error = message.into();
     }
 
-    pub fn set_detail(&self, message: impl Into<String>) {
-        self.text().detail = message.into();
-    }
-
     pub fn set_capture_device(&self, name: impl Into<String>) {
         self.text().capture_device = name.into();
     }
 
     pub fn clear_error(&self) {
         self.text().error.clear();
-    }
-
-    pub fn clear_detail(&self) {
-        self.text().detail.clear();
     }
 
     pub fn error_text(&self) -> String {
@@ -130,7 +119,6 @@ impl Shared {
         let mut text = self.text();
         text.capture_device.clear();
         text.error.clear();
-        text.detail.clear();
     }
 
     pub fn prepare_capture_attempt(&self) {
@@ -164,14 +152,12 @@ mod tests {
         shared.set_phase(PHASE_STREAMING);
         shared.frames_sent.store(123, Ordering::Relaxed);
         shared.set_error("boom");
-        shared.set_detail("detail");
         shared.set_capture_device("Mic");
         shared.external_present.store(true, Ordering::Relaxed);
         shared.reset_runtime();
         assert_eq!(shared.phase(), PHASE_STOPPED);
         assert_eq!(shared.frames_sent.load(Ordering::Relaxed), 0);
         assert_eq!(shared.error_text(), "");
-        assert_eq!(shared.text().detail, "");
         assert_eq!(shared.text().capture_device, "");
         assert!(shared.external_present.load(Ordering::Relaxed));
     }

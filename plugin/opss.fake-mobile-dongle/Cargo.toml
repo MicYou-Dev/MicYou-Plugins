@@ -1,6 +1,6 @@
 [package]
 name = "fake_mobile_dongle"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 license = "Unlicense"
 description = "MicYou native plugin: streams a local microphone into MicYou's audio pipeline as a virtual mobile source"

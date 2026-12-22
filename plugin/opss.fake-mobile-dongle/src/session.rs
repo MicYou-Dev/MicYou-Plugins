@@ -3,7 +3,7 @@
 
 use crate::audio::{map_to_stereo, CAPTURE_OUTPUT_RATE, FRAME_FRAMES};
 use crate::capture;
-use crate::config::Config;
+use crate::config::{self, Config, LOCAL_SERVER_HOST};
 use crate::protocol::{
     derive_session_id, encode_frame, parse_frame_header, unix_millis, MessageWrapper,
     HANDSHAKE_CLIENT_STR, HANDSHAKE_SERVER_STR,
@@ -15,7 +15,7 @@ use crate::status::{
 };
 use std::collections::VecDeque;
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpStream, ToSocketAddrs};
+use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -33,7 +33,6 @@ const RING_CAPACITY_SAMPLES: usize = 1 << 17;
 /// (updated by the 500 ms plugin timer) to settle before deciding whether a
 /// real phone is present.
 const DISCONNECT_GRACE: Duration = Duration::from_millis(1300);
-const REAL_DEVICE_POLL: Duration = Duration::from_millis(80);
 const STANDBY_POLL: Duration = Duration::from_millis(80);
 
 static SESSION_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -62,19 +61,14 @@ fn run_session(config: Config, shared: Arc<Shared>, stop: Arc<AtomicBool>) {
 
         shared.set_phase(PHASE_CONNECTING);
         shared.clear_error();
-        shared.clear_detail();
-        shared.set_detail(format!(
-            "Waiting for MicYou at {}:{}",
-            config.server_host, config.server_port
-        ));
 
-        let (stream, session_id) = match connect_and_handshake(&config) {
+        // The loopback address is fixed; the port is never stored by the
+        // plugin. Re-read MicYou's shared server.json on every attempt so a
+        // changed host port is picked up without touching plugin settings.
+        let port = config::server_port();
+        let (stream, session_id) = match connect_and_handshake(port) {
             Ok(pair) => pair,
-            Err(error) => {
-                shared.set_detail(format!(
-                    "Waiting for MicYou at {}:{} ({error})",
-                    config.server_host, config.server_port
-                ));
+            Err(_) => {
                 let delay = backoff_ms(attempts);
                 attempts = attempts.saturating_add(1);
                 if !sleep_interruptible(Duration::from_millis(delay), &stop) {
@@ -89,7 +83,6 @@ fn run_session(config: Config, shared: Arc<Shared>, stop: Arc<AtomicBool>) {
             shared.reconnects.fetch_add(1, Ordering::Relaxed);
         }
         ever_connected = true;
-        shared.clear_detail();
         shared.prepare_capture_attempt();
         shared.set_phase(PHASE_STARTING);
 
@@ -103,8 +96,7 @@ fn run_session(config: Config, shared: Arc<Shared>, stop: Arc<AtomicBool>) {
                 shared.set_error(error);
                 break;
             }
-            ConnectedEnd::Network(error) => {
-                shared.set_detail(format!("Connection lost: {error}. Reconnecting..."));
+            ConnectedEnd::Network(_error) => {
                 shared.set_phase(PHASE_CONNECTING);
                 if !sleep_interruptible(DISCONNECT_GRACE, &stop) {
                     break;
@@ -156,25 +148,15 @@ fn next_session_id() -> i64 {
     derive_session_id(seed)
 }
 
-/// TCP connect + MicYou handshake + first `Connect` frame.
-fn connect_and_handshake(config: &Config) -> Result<(TcpStream, i64), String> {
-    let addrs = (config.server_host.as_str(), config.server_port)
-        .to_socket_addrs()
-        .map_err(|e| format!("cannot resolve server address: {e}"))?;
-    let mut last_error: Option<String> = None;
-    let mut stream: Option<TcpStream> = None;
-    for addr in addrs {
-        match TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) {
-            Ok(connected) => {
-                stream = Some(connected);
-                break;
-            }
-            Err(error) => last_error = Some(error.to_string()),
-        }
-    }
-    let mut stream = stream.ok_or_else(|| {
-        last_error.unwrap_or_else(|| "address resolved to no usable socket".to_string())
-    })?;
+/// TCP connect to the loopback listener on `port`, then MicYou handshake and
+/// the first `Connect` frame.
+fn connect_and_handshake(port: u16) -> Result<(TcpStream, i64), String> {
+    let host: std::net::Ipv4Addr = LOCAL_SERVER_HOST
+        .parse()
+        .map_err(|_| "invalid loopback address".to_string())?;
+    let addr = SocketAddr::from((host, port));
+    let mut stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
+        .map_err(|e| format!("connect failed: {e}"))?;
 
     stream
         .set_nodelay(true)
@@ -377,7 +359,6 @@ fn run_connected(
     }
 
     shared.clear_error();
-    shared.clear_detail();
     shared.set_phase(PHASE_STREAMING);
 
     let outcome = stream_loop(
@@ -387,7 +368,6 @@ fn run_connected(
         &ring,
         &capture_handle,
         session_id,
-        config.gain,
         input_rate,
         channels,
         shared,
@@ -409,7 +389,6 @@ fn stream_loop(
     ring: &Arc<SampleRing>,
     capture_handle: &JoinHandle<()>,
     session_id: i64,
-    gain: f32,
     input_rate: u32,
     channels: usize,
     shared: &Arc<Shared>,
@@ -448,7 +427,6 @@ fn stream_loop(
         drain_capture(
             ring,
             channels,
-            gain,
             &mut resampler,
             &mut raw,
             &mut stereo_in,
@@ -506,7 +484,6 @@ fn stream_loop(
 fn drain_capture(
     ring: &SampleRing,
     channels: usize,
-    gain: f32,
     resampler: &mut StereoResampler,
     raw: &mut Vec<f32>,
     stereo_in: &mut Vec<[f32; 2]>,
@@ -525,7 +502,7 @@ fn drain_capture(
         if got < samples {
             raw.truncate(got);
         }
-        map_to_stereo(raw, channels, gain, stereo_in);
+        map_to_stereo(raw, channels, stereo_in);
         resampled.clear();
         resampler.process(stereo_in, resampled);
         pending.extend(resampled.iter().copied());
@@ -586,12 +563,7 @@ mod tests {
             (connect.session_id, audio)
         });
 
-        let config = Config {
-            server_host: "127.0.0.1".into(),
-            server_port: port,
-            ..Config::default()
-        };
-        let (mut stream, session_id) = connect_and_handshake(&config).unwrap();
+        let (mut stream, session_id) = connect_and_handshake(port).unwrap();
         assert!(session_id > 0);
         let pcm = vec![0u8; FRAME_FRAMES * 2 * 4];
         let frame = encode_frame(&MessageWrapper::ordered_audio(session_id, 0, 1234, pcm)).unwrap();
@@ -615,12 +587,7 @@ mod tests {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             listener.local_addr().unwrap().port()
         };
-        let config = Config {
-            server_host: "127.0.0.1".into(),
-            server_port: port,
-            ..Config::default()
-        };
-        assert!(connect_and_handshake(&config).is_err());
+        assert!(connect_and_handshake(port).is_err());
     }
 
     #[test]
@@ -634,12 +601,7 @@ mod tests {
             socket.write_all(b"NotMicYou!!!").unwrap();
             socket.flush().unwrap();
         });
-        let config = Config {
-            server_host: "127.0.0.1".into(),
-            server_port: port,
-            ..Config::default()
-        };
-        let error = connect_and_handshake(&config).err().expect("must fail");
+        let error = connect_and_handshake(port).err().expect("must fail");
         assert!(error.contains("unexpected handshake reply"), "{error}");
         server.join().unwrap();
     }
