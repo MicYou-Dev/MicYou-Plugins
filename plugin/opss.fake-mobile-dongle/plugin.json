@@ -1,0 +1,66 @@
+{
+  "id": "opss.fake-mobile-dongle",
+  "name": "Fake Mobile Dongle",
+  "nameI18n": {
+    "en": "Fake Mobile Dongle",
+    "zh": "虚拟手机音频源",
+    "zh-CN": "虚拟手机音频源"
+  },
+  "version": "1.0.0",
+  "description": "Streams the selected local microphone into the local MicYou audio pipeline as a virtual mobile source, so MicYou can be used as a standalone DSP processor for PC microphones.",
+  "descriptionI18n": {
+    "en": "Streams the selected local microphone into the local MicYou audio pipeline as a virtual mobile source, so MicYou can be used as a standalone DSP processor for PC microphones.",
+    "zh": "采集指定的本机麦克风，以虚拟移动端音频源的身份送入本机 MicYou 的音频处理链路，让 MicYou 可以脱离手机、直接作为电脑麦克风的 DSP 处理器使用。",
+    "zh-CN": "采集指定的本机麦克风，以虚拟移动端音频源的身份送入本机 MicYou 的音频处理链路，让 MicYou 可以脱离手机、直接作为电脑麦克风的 DSP 处理器使用。"
+  },
+  "license": "Unlicense",
+  "runtime": "native",
+  "entry": "fake_mobile_dongle",
+  "platforms": [
+    "windows",
+    "linux"
+  ],
+  "arches": [
+    "x86_64"
+  ],
+  "apiVersion": 2,
+  "minHostVersion": "2.2.3",
+  "capabilities": [
+    "config.read",
+    "config.write",
+    "device.list"
+  ],
+  "kind": "utility",
+  "ui": {
+    "route": "panel",
+    "label": "Fake Mobile Dongle",
+    "panels": [
+      {
+        "id": "dongle",
+        "label": "Fake Mobile Dongle",
+        "entry": "panel.html"
+      }
+    ]
+  },
+  "config": {
+    "device": "",
+    "autoStart": true,
+    "gain": 1.0,
+    "serverHost": "127.0.0.1",
+    "serverPort": 8554,
+    "status": {}
+  },
+  "keywords": [
+    "microphone",
+    "dsp",
+    "virtual-device",
+    "loopback",
+    "local-audio",
+    "audio-source"
+  ],
+  "repository": "https://github.com/OrientCOMPASS/fake-mobile-dongle",
+  "homepage": "https://github.com/OrientCOMPASS/fake-mobile-dongle",
+  "updateUrl": "https://github.com/OrientCOMPASS/fake-mobile-dongle/releases/latest/download/plugin.json",
+  "downloadUrl": "https://github.com/OrientCOMPASS/fake-mobile-dongle/releases/latest/download/plugin.zip",
+  "readmeUrl": "https://raw.githubusercontent.com/OrientCOMPASS/fake-mobile-dongle/refs/heads/main/README.md"
+}

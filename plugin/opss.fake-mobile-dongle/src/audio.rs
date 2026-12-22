@@ -1,0 +1,120 @@
+//! Channel mapping, gain and sample sanitising between capture and resampling.
+
+use crate::config::MAX_GAIN;
+
+pub const CAPTURE_OUTPUT_RATE: u32 = 48_000;
+pub const OUTPUT_CHANNELS: usize = 2;
+pub const FRAME_MS: usize = 20;
+pub const FRAME_FRAMES: usize = CAPTURE_OUTPUT_RATE as usize * FRAME_MS / 1000;
+pub const FRAME_SAMPLES: usize = FRAME_FRAMES * OUTPUT_CHANNELS;
+pub const AUDIO_FORMAT_PCM_FLOAT: i32 = 4;
+pub const AUDIO_CODEC_PCM: i32 = 0;
+
+/// Convert one de-interleaved block of captured samples to stereo f32 frames.
+///
+/// * mono: copied to both channels
+/// * stereo: preserved
+/// * more than two channels: averaged to mono, then copied to both channels
+///
+/// Non-finite samples become silence before gain, and the trimmed result is
+/// clamped to [-1, 1] so a broken driver or extreme trim cannot inject
+/// non-finite or arbitrarily large values into MicYou's DSP chain.
+pub fn map_to_stereo(input: &[f32], channels: usize, gain: f32, out: &mut Vec<[f32; 2]>) {
+    out.clear();
+    if channels == 0 || channels > 64 || input.is_empty() {
+        return;
+    }
+    let gain = if gain.is_finite() {
+        gain.clamp(0.0, MAX_GAIN)
+    } else {
+        1.0
+    };
+    let frames = input.len() / channels;
+    out.reserve(frames);
+    for frame in input.chunks_exact(channels).take(frames) {
+        let (left, right) = match channels {
+            1 => {
+                let value = clean(frame[0], gain);
+                (value, value)
+            }
+            2 => (clean(frame[0], gain), clean(frame[1], gain)),
+            _ => {
+                let sum: f32 = frame
+                    .iter()
+                    .map(|&sample| if sample.is_finite() { sample } else { 0.0 })
+                    .sum();
+                let value = clean(sum / channels as f32, gain);
+                (value, value)
+            }
+        };
+        out.push([left, right]);
+    }
+}
+
+fn clean(sample: f32, gain: f32) -> f32 {
+    if sample.is_finite() {
+        (sample * gain).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mono_is_duplicated_to_stereo() {
+        let mut out = Vec::new();
+        map_to_stereo(&[0.25, -0.5], 1, 1.0, &mut out);
+        assert_eq!(out, vec![[0.25, 0.25], [-0.5, -0.5]]);
+    }
+
+    #[test]
+    fn stereo_is_preserved() {
+        let mut out = Vec::new();
+        map_to_stereo(&[0.25, -0.5, 0.75, -0.125], 2, 1.0, &mut out);
+        assert_eq!(out, vec![[0.25, -0.5], [0.75, -0.125]]);
+    }
+
+    #[test]
+    fn surround_is_averaged_to_dual_mono() {
+        let mut out = Vec::new();
+        map_to_stereo(&[0.2, 0.4, 0.6, 0.0, 1.0, 1.0, 0.0, 0.0], 4, 1.0, &mut out);
+        assert_eq!(out.len(), 2);
+        assert!((out[0][0] - 0.3).abs() < 1e-6);
+        assert_eq!(out[0][0], out[0][1]);
+        assert!((out[1][0] - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn gain_is_applied_and_clamped() {
+        let mut out = Vec::new();
+        map_to_stereo(&[0.5, -0.25], 2, 2.0, &mut out);
+        assert_eq!(out, vec![[1.0, -0.5]]);
+        map_to_stereo(&[0.25], 1, 0.0, &mut out);
+        assert_eq!(out, vec![[0.0, 0.0]]);
+    }
+
+    #[test]
+    fn non_finite_samples_become_silence() {
+        let mut out = Vec::new();
+        map_to_stereo(&[f32::NAN, f32::INFINITY, -0.25, f32::NEG_INFINITY], 2, 1.0, &mut out);
+        assert_eq!(out, vec![[0.0, 0.0], [-0.25, 0.0]]);
+    }
+
+    #[test]
+    fn partial_frame_is_ignored() {
+        let mut out = Vec::new();
+        map_to_stereo(&[0.5, 0.25, 0.9], 2, 1.0, &mut out);
+        assert_eq!(out, vec![[0.5, 0.25]]);
+    }
+
+    #[test]
+    fn frame_size_is_twenty_milliseconds() {
+        assert_eq!(FRAME_FRAMES, 960);
+        assert_eq!(FRAME_SAMPLES, 1920);
+        // 960 stereo f32 frames: 960 * 2 channels * 4 bytes.
+        assert_eq!(FRAME_SAMPLES * 4, 7680);
+    }
+}

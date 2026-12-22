@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Fake Mobile Dongle</title>
+<style>
+  /*
+   * MicYou injects its Material 3 theme as HSL component triples, so every
+   * colour below is wrapped in hsl(). This document deliberately defines no
+   * variable with a host token name.
+   */
+  :root {
+    color-scheme: var(--micyou-color-scheme, light dark);
+    --ok: #2fbf85;
+    --warn: #e6a23c;
+    --bad: hsl(var(--error, 0 55% 52%));
+    --soft-shadow: 0 1px 0 hsl(var(--outline, 215 15% 80%) / .35);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 18px;
+    background: transparent;
+    color: hsl(var(--on-surface, 215 15% 22%));
+    font: 14px/1.55 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  header.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  h1 { font-size: 20px; line-height: 1.25; margin: 0; letter-spacing: .01em; }
+  .subtitle { margin: 4px 0 0; color: hsl(var(--on-surface-variant, 215 15% 45%)); font-size: 12.5px; }
+  h2 {
+    font-size: 12px; margin: 0 0 10px;
+    color: hsl(var(--on-surface-variant, 215 15% 45%));
+    font-weight: 650; text-transform: uppercase; letter-spacing: .075em;
+  }
+  .chip {
+    flex: none; display: inline-flex; align-items: center; gap: 7px;
+    padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: color-mix(in srgb, hsl(var(--surface-container, 215 15% 92%)) 86%, transparent);
+    border: 1px solid hsl(var(--outline, 215 15% 80%));
+    color: hsl(var(--on-surface-variant, 215 15% 42%));
+    white-space: nowrap;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: hsl(var(--outline, 215 15% 72%)); flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 7px color-mix(in srgb, var(--ok) 70%, transparent); }
+  .dot.warn { background: var(--warn); box-shadow: 0 0 7px color-mix(in srgb, var(--warn) 60%, transparent); }
+  .dot.err { background: var(--bad); box-shadow: 0 0 7px color-mix(in srgb, var(--bad) 55%, transparent); }
+  .card {
+    background: hsl(var(--surface-container, 215 15% 93%));
+    border: 1px solid hsl(var(--outline-variant, var(--outline, 215 15% 82%)));
+    border-radius: 16px; padding: 16px; margin-bottom: 12px;
+    box-shadow: var(--soft-shadow);
+  }
+  .banner {
+    display: none; padding: 10px 12px; margin-bottom: 12px; border-radius: 12px;
+    background: color-mix(in srgb, var(--bad) 13%, hsl(var(--surface-container, 215 15% 93%)));
+    border: 1px solid color-mix(in srgb, var(--bad) 45%, hsl(var(--outline, 215 15% 80%)));
+    color: hsl(var(--on-surface, 215 15% 22%)); font-size: 13px;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .banner.show { display: block; }
+  .status-top { display: flex; align-items: center; gap: 13px; margin-bottom: 14px; }
+  .orb {
+    width: 38px; height: 38px; border-radius: 50%; flex: none;
+    display: grid; place-items: center;
+    background: color-mix(in srgb, hsl(var(--outline, 215 15% 75%)) 28%, transparent);
+    color: hsl(var(--on-surface-variant, 215 15% 45%));
+  }
+  .orb svg { width: 21px; height: 21px; display: block; }
+  .orb.on {
+    background: color-mix(in srgb, var(--ok) 18%, transparent);
+    color: color-mix(in srgb, var(--ok) 80%, hsl(var(--on-surface, 215 15% 22%)));
+  }
+  .orb.warn {
+    background: color-mix(in srgb, var(--warn) 18%, transparent);
+    color: color-mix(in srgb, var(--warn) 78%, hsl(var(--on-surface, 215 15% 22%)));
+  }
+  .orb.err {
+    background: color-mix(in srgb, var(--bad) 16%, transparent);
+    color: var(--bad);
+  }
+  .orb.on svg { animation: breathe 1.8s ease-in-out infinite; }
+  @keyframes breathe { 0%, 100% { transform: scale(1); opacity: .9; } 50% { transform: scale(1.12); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .orb.on svg { animation: none; } }
+  #status-title { margin: 0; font-size: 16px; line-height: 1.35; }
+  #status-desc { margin: 2px 0 0; color: hsl(var(--on-surface-variant, 215 15% 45%)); font-size: 12.5px; }
+  .wire {
+    display: none; margin-top: 9px; padding: 7px 10px; border-radius: 9px;
+    background: hsl(var(--surface-bright, var(--surface, 215 15% 98%)) / .55);
+    border: 1px dashed hsl(var(--outline-variant, var(--outline, 215 15% 82%)));
+    color: hsl(var(--on-surface-variant, 215 15% 45%)); font-size: 12px;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .wire.show { display: block; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(158px, 1fr)); gap: 8px; }
+  .metric {
+    min-width: 0; padding: 9px 10px; border-radius: 11px;
+    background: color-mix(in srgb, hsl(var(--surface, 215 15% 98%)) 72%, transparent);
+    border: 1px solid hsl(var(--outline-variant, var(--outline, 215 15% 84%)));
+  }
+  .metric .k { display: block; font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; color: hsl(var(--on-surface-variant, 215 15% 48%)); }
+  .metric .v { display: block; margin-top: 2px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+  .metric .v.num { font-variant-numeric: tabular-nums; }
+  .row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  button {
+    font: inherit; font-weight: 600; border-radius: 11px; padding: 9px 15px;
+    cursor: pointer; border: 1px solid transparent; transition: filter .15s, background .15s, opacity .15s;
+  }
+  button:hover:not(:disabled) { filter: brightness(1.04); }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: .52; cursor: default; }
+  button:focus-visible, select:focus-visible, input:focus-visible {
+    outline: 2px solid hsl(var(--primary, 215 45% 52%)); outline-offset: 2px;
+  }
+  button.primary {
+    background: hsl(var(--primary, 215 45% 52%));
+    color: hsl(var(--on-primary, 0 0% 100%));
+    box-shadow: 0 4px 12px -4px color-mix(in srgb, hsl(var(--primary, 215 45% 52%)) 70%, transparent);
+    min-width: 126px;
+  }
+  button.primary.stop {
+    background: color-mix(in srgb, hsl(var(--primary, 215 45% 52%)) 13%, transparent);
+    color: hsl(var(--primary, 215 45% 52%));
+    border-color: color-mix(in srgb, hsl(var(--primary, 215 45% 52%)) 42%, transparent);
+    box-shadow: none;
+  }
+  button.secondary {
+    background: hsl(var(--surface-bright, var(--surface, 215 15% 98%)) / .65);
+    color: hsl(var(--on-surface, 215 15% 25%));
+    border-color: hsl(var(--outline, 215 15% 80%));
+  }
+  button.ghost {
+    padding: 8px 11px; flex: none;
+    background: transparent; color: hsl(var(--on-surface-variant, 215 15% 45%));
+    border-color: hsl(var(--outline, 215 15% 80%));
+  }
+  .hint { margin: 7px 0 0; color: hsl(var(--on-surface-variant, 215 15% 48%)); font-size: 12px; }
+  .field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: hsl(var(--on-surface-variant, 215 15% 42%)); min-width: 0; }
+  .field > span:first-child { font-weight: 600; }
+  input[type="text"], input[type="number"], select {
+    width: 100%; padding: 8px 10px; border-radius: 10px;
+    border: 1px solid hsl(var(--outline, 215 15% 80%));
+    background: hsl(var(--surface-bright, var(--surface, 215 15% 98%)) / .8);
+    color: hsl(var(--on-surface, 215 15% 22%));
+    font: inherit; font-size: 13px; min-width: 0;
+  }
+  select { padding-right: 26px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 12px; }
+  .range-row { display: flex; align-items: center; gap: 10px; min-height: 34px; }
+  input[type="range"] { flex: 1; min-width: 0; accent-color: hsl(var(--primary, 215 45% 52%)); }
+  output { font-variant-numeric: tabular-nums; font-weight: 650; font-size: 12.5px; min-width: 44px; text-align: right; color: hsl(var(--on-surface, 215 15% 25%)); }
+  .check-row { display: flex; align-items: center; gap: 8px; min-height: 34px; font-size: 13px; color: hsl(var(--on-surface, 215 15% 25%)); }
+  input[type="checkbox"] { width: 16px; height: 16px; accent-color: hsl(var(--primary, 215 45% 52%)); flex: none; }
+  .save-row { margin-top: 14px; }
+  .save-state { font-size: 12px; color: hsl(var(--on-surface-variant, 215 15% 46%)); min-height: 18px; overflow-wrap: anywhere; }
+  .save-state.ok { color: color-mix(in srgb, var(--ok) 72%, hsl(var(--on-surface, 215 15% 22%))); }
+  .save-state.err { color: var(--bad); }
+  .info p { margin: 0 0 7px; font-size: 12.5px; color: hsl(var(--on-surface-variant, 215 15% 42%)); }
+  .info ul { margin: 0; padding-left: 18px; font-size: 12.5px; color: hsl(var(--on-surface-variant, 215 15% 42%)); }
+  .info li { margin: 3px 0; }
+  footer { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 2px 3px 6px; color: hsl(var(--on-surface-variant, 215 15% 52%)); font-size: 11.5px; }
+  footer a { color: hsl(var(--primary, 215 45% 52%)); text-decoration: none; font-weight: 600; }
+  footer a:hover { text-decoration: underline; }
+  @media (max-width: 520px) {
+    body { padding: 13px; }
+    .card { padding: 13px; border-radius: 14px; }
+    header.head { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="head">
+    <div>
+      <h1>Fake Mobile Dongle</h1>
+      <p class="subtitle" data-i18n="subtitle"></p>
+    </div>
+    <span class="chip" id="host-chip"><span class="dot" id="host-dot"></span><span id="host-chip-text"></span></span>
+  </header>
+
+  <div id="banner" class="banner" role="alert"></div>
+
+  <section class="card" aria-live="polite">
+    <div class="status-top">
+      <span class="orb" id="orb">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="2.5" width="6" height="11.5" rx="3"></rect>
+          <path d="M5.5 10.5a6.5 6.5 0 0 0 13 0"></path>
+          <path d="M12 17v4.5M8.5 21.5h7"></path>
+        </svg>
+      </span>
+      <div>
+        <h2 id="status-title" style="text-transform:none;letter-spacing:0;margin:0;color:inherit;font-size:16px;"></h2>
+        <p id="status-desc"></p>
+      </div>
+    </div>
+    <div id="wire-detail" class="wire"></div>
+    <div class="metrics">
+      <div class="metric"><span class="k" data-i18n="mMic"></span><span class="v" id="m-mic">—</span></div>
+      <div class="metric"><span class="k" data-i18n="mCapture"></span><span class="v num" id="m-capture">—</span></div>
+      <div class="metric"><span class="k" data-i18n="mOutput"></span><span class="v num">48 kHz · 2 ch · f32</span></div>
+      <div class="metric"><span class="k" data-i18n="mFrames"></span><span class="v num" id="m-frames">0</span></div>
+      <div class="metric"><span class="k" data-i18n="mPackets"></span><span class="v num" id="m-packets">0</span></div>
+      <div class="metric"><span class="k" data-i18n="mDropIn"></span><span class="v num" id="m-dropin">0</span></div>
+      <div class="metric"><span class="k" data-i18n="mDropOut"></span><span class="v num" id="m-dropout">0</span></div>
+      <div class="metric"><span class="k" data-i18n="mUnderrun"></span><span class="v num" id="m-underrun">0</span></div>
+      <div class="metric"><span class="k" data-i18n="mReconnects"></span><span class="v num" id="m-reconnects">0</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="lControl"></h2>
+    <div class="row">
+      <button type="button" class="primary" id="btn-toggle" disabled>…</button>
+      <button type="button" class="secondary" id="btn-refresh" disabled data-i18n="btnRefresh"></button>
+    </div>
+    <p class="hint" data-i18n="controlHint"></p>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="lSettings"></h2>
+    <div class="field">
+      <label for="device" data-i18n="lDevice"></label>
+      <div class="row" style="flex-wrap:nowrap;">
+        <select id="device" disabled></select>
+        <button type="button" class="ghost" id="btn-rescan" disabled title="Refresh" aria-label="Refresh input devices">↻</button>
+      </div>
+      <p class="hint" data-i18n="hintDevice"></p>
+    </div>
+    <div class="grid">
+      <label class="field" for="gain">
+        <span data-i18n="lGain"></span>
+        <span class="range-row">
+          <input type="range" id="gain" min="0" max="4" step="0.05" value="1" disabled />
+          <output id="gain-out" for="gain">1.00×</output>
+        </span>
+      </label>
+      <div class="field">
+        <span data-i18n="lAuto"></span>
+        <label class="check-row" for="autoStart">
+          <input type="checkbox" id="autoStart" checked disabled />
+          <span data-i18n="hintAuto"></span>
+        </label>
+      </div>
+      <label class="field" for="serverHost">
+        <span data-i18n="lHost"></span>
+        <input type="text" id="serverHost" value="127.0.0.1" spellcheck="false" autocomplete="off" disabled />
+      </label>
+      <label class="field" for="serverPort">
+        <span data-i18n="lPort"></span>
+        <input type="number" id="serverPort" value="8554" min="1" max="65535" step="1" disabled />
+      </label>
+    </div>
+    <div class="row save-row">
+      <button type="button" class="primary" id="btn-save" disabled data-i18n="btnSave"></button>
+      <span id="save-state" class="save-state" role="status"></span>
+    </div>
+  </section>
+
+  <section class="card info">
+    <h2 data-i18n="lHow"></h2>
+    <p data-i18n="how1"></p>
+    <ul>
+      <li data-i18n="how2"></li>
+      <li data-i18n="how3"></li>
+      <li data-i18n="how4"></li>
+    </ul>
+  </section>
+
+  <footer>
+    <span id="foot-ver">Fake Mobile Dongle</span>
+    <a href="#" id="repo-link">GitHub · OrientCOMPASS/fake-mobile-dongle</a>
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var TEXT = {
+    en: {
+      subtitle: "Local microphone  →  virtual mobile source  →  MicYou DSP pipeline",
+      chipStopped: "Not connected", chipConnecting: "Not connected", chipStarting: "Linking…",
+      chipStreaming: "Connected", chipStandby: "Standby", chipError: "Error",
+      titleStopped: "Stopped", titleConnecting: "Waiting for local MicYou…",
+      titleStarting: "Opening microphone…", titleStreaming: "Streaming into MicYou",
+      titleStandby: "Real device active — standing by", titleError: "Capture error",
+      descStopped: "Press Start to connect this virtual source to MicYou.",
+      descConnecting: "Trying {addr}. Start MicYou in Wi-Fi mode (or run micyou-cli serve); the microphone is opened only after MicYou accepts the connection.",
+      descStarting: "MicYou accepted the virtual source. Opening the selected input device…",
+      descStreaming: "MicYou now shows a connected device and is processing this microphone through its normal DSP chain.",
+      descStandby: "A real phone is connected and has priority. The virtual source resumes automatically when it disconnects.",
+      descError: "The microphone could not be opened. Check the device and press Start to try again.",
+      errUnknown: "Audio capture stopped unexpectedly.",
+      mMic: "Active microphone", mCapture: "Capture format", mOutput: "To MicYou",
+      mFrames: "Audio frames sent", mPackets: "Packets sent", mDropIn: "Dropped input samples",
+      mDropOut: "Dropped buffered frames", mUnderrun: "Silence-padded frames", mReconnects: "Reconnects",
+      lControl: "Control", btnStart: "Start", btnStop: "Stop", btnWorking: "Working…",
+      btnRefresh: "Refresh devices", controlHint: "Start saves the settings below first. Stop releases the microphone immediately; MicYou then returns to waiting for a device.",
+      lSettings: "Microphone & link", lDevice: "Input microphone",
+      hintDevice: "Leave on System default or choose one specific local capture device.",
+      lGain: "Input trim", lAuto: "Auto start", hintAuto: "Connect when the plugin is enabled",
+      lHost: "MicYou address", lPort: "TCP control port",
+      btnSave: "Save & apply",
+      saving: "Saving and applying…", saved: "Saved. Settings are active.",
+      saveFailed: "Could not save: {err}",
+      systemDefault: "System default input", missingDevice: "Configured device (not detected now): ",
+      lHow: "How it works",
+      how1: "This native utility plugin captures a local microphone and connects to MicYou as a virtual mobile audio source. No real phone is needed.",
+      how2: "Use MicYou in Wi-Fi mode or run micyou-cli serve. Web mode has no TCP audio listener and bypasses DSP; host USB mode is not recommended.",
+      how3: "While streaming, MicYou legitimately shows a connected device and its normal connect/disconnect notifications may appear. Your audio is sent only to the local TCP address above, in memory, and is never recorded by this plugin.",
+      how4: "Only one connection is active in MicYou. A real phone takes priority: this source backs off while the phone is connected and resumes after it leaves. Disabling the plugin or pressing Stop releases the microphone."
+    },
+    zh: {
+      subtitle: "本机麦克风  →  虚拟移动端音频源  →  MicYou DSP 处理链",
+      chipStopped: "未连接", chipConnecting: "未连接", chipStarting: "接入中…",
+      chipStreaming: "已连接", chipStandby: "待机", chipError: "异常",
+      titleStopped: "已停止", titleConnecting: "等待本机 MicYou 服务…",
+      titleStarting: "正在打开麦克风…", titleStreaming: "正在向 MicYou 推流",
+      titleStandby: "真实设备已接管，虚拟源待机", titleError: "麦克风采集出错",
+      descStopped: "点击“开始”，把这个虚拟音频源接入 MicYou。",
+      descConnecting: "正在尝试 {addr}。请以 Wi-Fi 模式启动 MicYou（或运行 micyou-cli serve）；只有 MicYou 接受连接后才会打开麦克风。",
+      descStarting: "MicYou 已接受虚拟音频源，正在打开所选输入设备…",
+      descStreaming: "宿主此时会把本插件显示为已连接设备，并让此麦克风正常经过完整的 DSP 处理链。",
+      descStandby: "当前有真实手机接入且优先使用；手机断开后虚拟源会自动恢复。",
+      descError: "未能打开麦克风。请检查所选设备后点击“开始”重试。",
+      errUnknown: "音频采集意外停止。",
+      mMic: "当前麦克风", mCapture: "采集格式", mOutput: "送往 MicYou",
+      mFrames: "已发送音频帧", mPackets: "已发送数据包", mDropIn: "丢弃的输入样本",
+      mDropOut: "丢弃的缓冲帧", mUnderrun: "欠载补零帧", mReconnects: "重连次数",
+      lControl: "运行控制", btnStart: "开始", btnStop: "停止", btnWorking: "处理中…",
+      btnRefresh: "刷新设备列表", controlHint: "“开始”会先保存下方设置。点“停止”会立即释放麦克风，MicYou 随后回到等待设备状态。",
+      lSettings: "麦克风与连接", lDevice: "输入麦克风",
+      hintDevice: "可留空使用系统默认输入，也可以指定某一个本机采集设备。",
+      lGain: "输入增益", lAuto: "自动开始", hintAuto: "插件启用后自动接入",
+      lHost: "MicYou 地址", lPort: "TCP 控制端口",
+      btnSave: "保存并应用",
+      saving: "正在保存并应用…", saved: "已保存，设置已生效。",
+      saveFailed: "保存失败：{err}",
+      systemDefault: "系统默认输入设备", missingDevice: "已配置但当前未发现：",
+      lHow: "工作方式",
+      how1: "这个 Native 工具插件采集本机麦克风，并以虚拟移动端音频源的身份接入 MicYou，不需要真实手机。",
+      how2: "请让 MicYou 运行在 Wi-Fi 模式，或运行 micyou-cli serve。Web 模式没有 TCP 音频监听且会绕过 DSP；不建议使用宿主的 USB 模式。",
+      how3: "推流期间宿主会如实显示已连接设备，并可能弹出正常的连接/断开通知。音频只在内存中送往上面配置的本机 TCP 地址，本插件不录音、不落盘。",
+      how4: "MicYou 同一时刻只保留一个活动连接，真实手机优先：手机在线时虚拟源自动待机，手机离开后恢复。禁用插件或点“停止”都会释放麦克风。"
+    }
+  };
+
+  var PHASES = ["stopped", "connecting", "starting", "streaming", "standby", "error"];
+  var ZH = (navigator.language || "").toLowerCase().indexOf("zh") === 0;
+  var cfg = {};
+  var loaded = false;
+  var busy = false;
+  var polling = false;
+  var pollTimer = null;
+
+  function t(key) {
+    var table = ZH ? TEXT.zh : TEXT.en;
+    return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : key;
+  }
+  function $(id) { return document.getElementById(id); }
+  function fmt(value) {
+    var number = Number(value);
+    if (!Number.isFinite(number)) number = 0;
+    try { return number.toLocaleString(ZH ? "zh-CN" : "en-US"); } catch (_) { return String(number); }
+  }
+  function setText(id, value) { $(id).textContent = String(value == null ? "" : value); }
+  function setSaveState(text, kind) {
+    var el = $("save-state");
+    el.textContent = text || "";
+    el.className = "save-state" + (kind ? " " + kind : "");
+  }
+  function clamp(value, min, max) { return Math.min(max, Math.max(min, value)); }
+
+  function call(api, args) {
+    return new Promise(function (resolve, reject) {
+      var id = "p" + Math.random().toString(36).slice(2);
+      function onMessage(event) {
+        var data = event.data;
+        if (!data || data.__micyou !== 1 || data.id !== id) return;
+        window.removeEventListener("message", onMessage);
+        if (data.ok) resolve(data.value);
+        else reject(new Error(String(data.error)));
+      }
+      window.addEventListener("message", onMessage);
+      window.parent.postMessage({ __micyou: 1, id: id, api: api, args: args || {} }, "*");
+    });
+  }
+
+  function applyStaticText() {
+    document.documentElement.lang = ZH ? "zh-CN" : "en";
+    var nodes = document.querySelectorAll("[data-i18n]");
+    for (var i = 0; i < nodes.length; i++) nodes[i].textContent = t(nodes[i].getAttribute("data-i18n"));
+    $("btn-refresh").textContent = t("btnRefresh");
+    $("btn-save").textContent = t("btnSave");
+  }
+
+  function renderDevices(devices, wanted) {
+    var select = $("device");
+    var want = wanted == null ? "" : String(wanted);
+    var list = Array.isArray(devices) ? devices : [];
+    var seen = {};
+    select.innerHTML = "";
+    var def = document.createElement("option");
+    def.value = "";
+    def.textContent = t("systemDefault");
+    select.appendChild(def);
+    for (var i = 0; i < list.length; i++) {
+      var name = list[i] == null ? "" : String(list[i]);
+      if (!name || seen[name]) continue;
+      seen[name] = true;
+      var option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      select.appendChild(option);
+    }
+    if (want && !seen[want]) {
+      var missing = document.createElement("option");
+      missing.value = want;
+      missing.textContent = t("missingDevice") + want;
+      select.appendChild(missing);
+    }
+    select.value = want;
+  }
+
+  function updateGainOutput() {
+    var gain = Number($("gain").value);
+    if (!Number.isFinite(gain)) gain = 1;
+    $("gain-out").textContent = gain.toFixed(2) + "×";
+  }
+
+  function fillForm() {
+    renderDevices(cfg.status && cfg.status.devices, cfg.device || "");
+    $("autoStart").checked = cfg.autoStart !== false;
+    var gain = Number(cfg.gain);
+    if (!Number.isFinite(gain)) gain = 1;
+    $("gain").value = String(clamp(gain, 0, 4));
+    updateGainOutput();
+    $("serverHost").value = String(cfg.serverHost || "127.0.0.1");
+    var port = Number(cfg.serverPort);
+    $("serverPort").value = String(Number.isFinite(port) && port > 0 ? Math.round(port) : 8554);
+  }
+
+  function setEnabled(enabled) {
+    ["btn-toggle", "btn-refresh", "btn-rescan", "btn-save", "device", "gain", "autoStart", "serverHost", "serverPort"].forEach(function (id) {
+      $(id).disabled = !enabled;
+    });
+    if (enabled) setToggleButton(cfg.status && cfg.status.phase);
+  }
+
+  function setToggleButton(phase) {
+    var button = $("btn-toggle");
+    button.disabled = busy || !loaded;
+    if (busy) { button.textContent = t("btnWorking"); return; }
+    var startable = phase === "stopped" || phase === "error" || !phase;
+    button.textContent = startable ? t("btnStart") : t("btnStop");
+    button.className = "primary" + (startable ? "" : " stop");
+  }
+
+  function phaseInfo(phase) {
+    return {
+      stopped: { title: "titleStopped", desc: "descStopped", chip: "chipStopped", dot: "", orb: "" },
+      connecting: { title: "titleConnecting", desc: "descConnecting", chip: "chipConnecting", dot: "warn", orb: "warn" },
+      starting: { title: "titleStarting", desc: "descStarting", chip: "chipStarting", dot: "warn", orb: "warn" },
+      streaming: { title: "titleStreaming", desc: "descStreaming", chip: "chipStreaming", dot: "on", orb: "on" },
+      standby: { title: "titleStandby", desc: "descStandby", chip: "chipStandby", dot: "warn", orb: "warn" },
+      error: { title: "titleError", desc: "descError", chip: "chipError", dot: "err", orb: "err" }
+    }[phase] || { title: "titleStopped", desc: "descStopped", chip: "chipStopped", dot: "", orb: "" };
+  }
+
+  function renderStatus(status) {
+    var s = status && typeof status === "object" ? status : {};
+    var phase = typeof s.phase === "string" && PHASES.indexOf(s.phase) >= 0 ? s.phase : "stopped";
+    var info = phaseInfo(phase);
+    var host = String(s.serverHost || cfg.serverHost || "127.0.0.1");
+    var port = String(s.serverPort || cfg.serverPort || 8554);
+    setText("status-title", t(info.title));
+    setText("status-desc", t(info.desc).replace("{addr}", host + ":" + port));
+    setText("host-chip-text", t(info.chip));
+    $("host-dot").className = "dot" + (info.dot ? " " + info.dot : "");
+    $("orb").className = "orb" + (info.orb ? " " + info.orb : "");
+
+    var banner = $("banner");
+    var error = typeof s.error === "string" ? s.error.trim() : "";
+    if (phase === "error" && !error) error = t("errUnknown");
+    if (error && phase === "error") { banner.textContent = error; banner.classList.add("show"); }
+    else { banner.textContent = ""; banner.classList.remove("show"); }
+
+    var detail = typeof s.detail === "string" ? s.detail.trim() : "";
+    var wire = $("wire-detail");
+    if (detail && phase !== "streaming") { wire.textContent = detail; wire.classList.add("show"); }
+    else { wire.textContent = ""; wire.classList.remove("show"); }
+
+    var active = phase === "streaming";
+    var actualDevice = s.activeDevice || (s.inputDevice ? "" : "");
+    if (phase === "streaming" && !actualDevice) actualDevice = cfg.device ? cfg.device : t("systemDefault");
+    setText("m-mic", active ? (actualDevice || "—") : "—");
+    var rate = Number(s.captureRate) || 0;
+    var ch = Number(s.captureChannels) || 0;
+    setText("m-capture", active && rate > 0 ? (rate + " Hz · " + ch + " ch") : "—");
+    setText("m-frames", fmt(s.framesSent));
+    setText("m-packets", fmt(s.packetsSent));
+    setText("m-dropin", fmt(s.droppedInputSamples));
+    setText("m-dropout", fmt(s.droppedOutputFrames));
+    setText("m-underrun", fmt(s.underrunFrames));
+    setText("m-reconnects", fmt(s.reconnects));
+    setText("foot-ver", "Fake Mobile Dongle " + String(s.version || cfg.version || ""));
+    if (loaded) setToggleButton(phase);
+  }
+
+  function poll(force) {
+    if (!loaded || polling) return Promise.resolve();
+    polling = true;
+    return call("get_config").then(function (value) {
+      cfg = value && typeof value === "object" ? value : {};
+      renderDevices(cfg.status && cfg.status.devices, $("device").value);
+      renderStatus(cfg.status);
+    }).catch(function () {}).then(function () { polling = false; });
+  }
+
+  function saveSettings() {
+    var payload = {
+      device: $("device").value,
+      autoStart: $("autoStart").checked,
+      gain: clamp(Number($("gain").value) || 0, 0, 4),
+      serverHost: $("serverHost").value.trim() || "127.0.0.1",
+      serverPort: clamp(Math.round(Number($("serverPort").value) || 8554), 1, 65535)
+    };
+    setSaveState(t("saving"), "");
+    return Promise.all([
+      call("set_config", { key: "device", value: payload.device }),
+      call("set_config", { key: "autoStart", value: payload.autoStart }),
+      call("set_config", { key: "gain", value: payload.gain }),
+      call("set_config", { key: "serverHost", value: payload.serverHost }),
+      call("set_config", { key: "serverPort", value: payload.serverPort })
+    ]).then(function () {
+      return call("trigger", { action: "apply", payload: null });
+    }).then(function () {
+      cfg.device = payload.device;
+      cfg.autoStart = payload.autoStart;
+      cfg.gain = payload.gain;
+      cfg.serverHost = payload.serverHost;
+      cfg.serverPort = payload.serverPort;
+      $("serverHost").value = payload.serverHost;
+      $("serverPort").value = String(payload.serverPort);
+      setSaveState(t("saved"), "ok");
+      return poll(true).then(function () { return true; });
+    }).catch(function (error) {
+      setSaveState(t("saveFailed").replace("{err}", String((error && error.message) || error)), "err");
+      return false;
+    });
+  }
+
+  function trigger(action) {
+    return call("trigger", { action: action, payload: null }).then(function () {
+      return poll(true);
+    }).catch(function (error) {
+      setSaveState(String((error && error.message) || error), "err");
+    });
+  }
+
+  function finishBusy() {
+    busy = false;
+    if (loaded) setEnabled(true);
+  }
+
+  function bind() {
+    $("gain").addEventListener("input", updateGainOutput);
+    $("btn-toggle").addEventListener("click", function () {
+      if (busy || !loaded) return;
+      var phase = cfg.status && cfg.status.phase;
+      busy = true;
+      setEnabled(false);
+      setToggleButton(phase);
+      if (phase === "stopped" || phase === "error" || !phase) {
+        saveSettings().then(function (ok) { if (ok) return trigger("start"); }).then(finishBusy, finishBusy);
+      } else {
+        trigger("stop").then(finishBusy, finishBusy);
+      }
+    });
+    $("btn-save").addEventListener("click", function () {
+      if (busy || !loaded) return;
+      busy = true;
+      setEnabled(false);
+      saveSettings().then(finishBusy, finishBusy);
+    });
+    function refresh() {
+      if (busy || !loaded) return;
+      trigger("refresh");
+    }
+    $("btn-refresh").addEventListener("click", refresh);
+    $("btn-rescan").addEventListener("click", refresh);
+    $("repo-link").addEventListener("click", function (event) {
+      event.preventDefault();
+      if (!busy && loaded) void trigger("open_repo");
+    });
+  }
+
+  function load() {
+    return call("get_config").then(function (value) {
+      cfg = value && typeof value === "object" ? value : {};
+      loaded = true;
+      fillForm();
+      setEnabled(true);
+      renderStatus(cfg.status);
+      if (!pollTimer) pollTimer = setInterval(function () { void poll(false); }, 500);
+      return true;
+    }).catch(function (error) {
+      setSaveState(String((error && error.message) || error), "err");
+      return false;
+    });
+  }
+
+  bind();
+  Promise.resolve().then(function () { return call("locale"); }).then(function (value) {
+    if (value) {
+      var locale = String(value).toLowerCase();
+      if (locale) ZH = locale.indexOf("zh") === 0;
+    }
+  }).catch(function () {}).then(function () {
+    applyStaticText();
+    return load();
+  });
+})();
+</script>
+</body>
+</html>

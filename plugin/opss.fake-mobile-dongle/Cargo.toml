@@ -1,0 +1,24 @@
+[package]
+name = "fake_mobile_dongle"
+version = "1.0.0"
+edition = "2021"
+license = "Unlicense"
+description = "MicYou native plugin: streams a local microphone into MicYou's audio pipeline as a virtual mobile source"
+repository = "https://github.com/OrientCOMPASS/fake-mobile-dongle"
+homepage = "https://github.com/OrientCOMPASS/fake-mobile-dongle"
+readme = "README.md"
+
+[lib]
+name = "fake_mobile_dongle"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cpal = "=0.18.2"
+prost = { version = "=0.14.4", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
