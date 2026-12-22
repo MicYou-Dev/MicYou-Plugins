@@ -6,12 +6,12 @@
     "zh": "虚拟手机音频源",
     "zh-CN": "虚拟手机音频源"
   },
-  "version": "1.0.1",
-  "description": "Streams the selected local microphone into the local MicYou audio pipeline as a virtual mobile source, so MicYou can be used as a standalone DSP processor for PC microphones.",
+  "version": "1.0.2",
+  "description": "Lets you feed the microphone connected to this computer directly into MicYou for processing.",
   "descriptionI18n": {
-    "en": "Streams the selected local microphone into the local MicYou audio pipeline as a virtual mobile source, so MicYou can be used as a standalone DSP processor for PC microphones.",
-    "zh": "采集指定的本机麦克风，以虚拟移动端音频源的身份送入本机 MicYou 的音频处理链路，让 MicYou 可以脱离手机、直接作为电脑麦克风的 DSP 处理器使用。",
-    "zh-CN": "采集指定的本机麦克风，以虚拟移动端音频源的身份送入本机 MicYou 的音频处理链路，让 MicYou 可以脱离手机、直接作为电脑麦克风的 DSP 处理器使用。"
+    "en": "Lets you feed the microphone connected to this computer directly into MicYou for processing.",
+    "zh": "让你可以直接使用本机连接的麦克风输入MicYou处理",
+    "zh-CN": "让你可以直接使用本机连接的麦克风输入MicYou处理"
   },
   "license": "Unlicense",
   "runtime": "native",

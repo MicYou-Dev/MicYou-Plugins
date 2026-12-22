@@ -7,7 +7,7 @@
 
 use crate::abi::Host;
 use crate::capture;
-use crate::config::Config;
+use crate::config::{self, Config};
 use crate::session;
 use crate::status::{
     phase_name, shared, Shared, StatusText, PHASE_ERROR, PHASE_STOPPED,
@@ -86,6 +86,7 @@ impl Engine {
     /// applies the persisted configuration.
     pub fn start_runtime(&self) -> Result<(), String> {
         self.shared.reset_runtime();
+        self.sync_host_mode();
         observe_external_devices(&self.host, &self.shared);
         let config = Config::load(&self.host);
         let devices = capture::list_input_devices();
@@ -155,10 +156,19 @@ impl Engine {
             state.ticks = state.ticks.wrapping_add(1);
             state.ticks
         };
-        observe_external_devices(&self.host, &self.shared);
+        self.sync_host_mode();
+        if self.shared.host_mode() == config::HOST_MODE_WIFI {
+            observe_external_devices(&self.host, &self.shared);
+        } else {
+            // Do not query the host's transport/device state at all while it
+            // is switched to USB/Web; only read local plugin config/status.
+            self.shared.external_present.store(false, Ordering::Release);
+        }
         self.reload_config(false);
 
-        if tick % DEVICE_REFRESH_TICKS == 0 {
+        if tick % DEVICE_REFRESH_TICKS == 0
+            && self.shared.host_mode() == config::HOST_MODE_WIFI
+        {
             let devices = capture::list_input_devices();
             let mut state = self.state();
             if state.devices != devices {
@@ -172,13 +182,19 @@ impl Engine {
     /// even if the configuration is unchanged (useful to retry a latched
     /// capture error).
     pub fn apply_from_ui(&self) {
-        observe_external_devices(&self.host, &self.shared);
+        self.sync_host_mode();
+        if self.shared.host_mode() == config::HOST_MODE_WIFI {
+            observe_external_devices(&self.host, &self.shared);
+        }
         self.reload_config(true);
         self.publish_status(true);
     }
 
     pub fn start_from_ui(&self) {
-        observe_external_devices(&self.host, &self.shared);
+        self.sync_host_mode();
+        if self.shared.host_mode() == config::HOST_MODE_WIFI {
+            observe_external_devices(&self.host, &self.shared);
+        }
         let config = Config::load(&self.host);
         {
             let mut state = self.state();
@@ -225,8 +241,9 @@ impl Engine {
     }
 
     pub fn publish_status(&self, force: bool) {
-        let (phase, rate, channels, packets, frames, bytes, dropped_in, dropped_out, underrun, reconnects) = (
+        let (phase, host_mode, rate, channels, packets, frames, bytes, dropped_in, dropped_out, underrun, reconnects) = (
             self.shared.phase(),
+            self.shared.host_mode(),
             self.shared.capture_rate.load(Ordering::Acquire),
             self.shared.capture_channels.load(Ordering::Acquire),
             self.shared.packets_sent.load(Ordering::Relaxed),
@@ -257,6 +274,7 @@ impl Engine {
 
         let value = json!({
             "phase": phase_name(phase),
+            "hostMode": config::host_mode_name(host_mode),
             "inputDevice": config.device,
             "activeDevice": text.capture_device,
             "captureRate": rate,
@@ -287,6 +305,15 @@ impl Engine {
 
     pub fn interval_ms() -> u64 {
         STATUS_INTERVAL_MS
+    }
+
+    /// Read the host's persisted mode without touching its files. Ignored
+    /// when the file is momentarily absent/being rewritten; the last known
+    /// mode is kept and the next tick retries.
+    fn sync_host_mode(&self) {
+        if let Some(mode) = config::current_host_mode() {
+            self.shared.host_mode.store(mode, Ordering::Release);
+        }
     }
 }
 

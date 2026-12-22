@@ -1,4 +1,4 @@
-//! Plugin settings and read-only discovery of MicYou's local TCP port.
+//! Plugin settings and read-only discovery of MicYou's local TCP port and mode.
 //!
 //! The plugin only ever connects to the loopback interface. The port is not a
 //! plugin setting: it is read directly from the same `server.json` MicYou's
@@ -11,6 +11,13 @@ use std::path::{Path, PathBuf};
 pub const LOCAL_SERVER_HOST: &str = "127.0.0.1";
 pub const DEFAULT_SERVER_PORT: u16 = 8554;
 pub const MAX_DEVICE_NAME_CHARS: usize = 512;
+
+/// The virtual source is only supported in MicYou's Wi-Fi mode. USB mode is
+/// bound to a real ADB/UsbMux device and Web mode bypasses the DSP chain.
+pub const HOST_MODE_WIFI: u8 = 0;
+pub const HOST_MODE_USB: u8 = 1;
+pub const HOST_MODE_WEB: u8 = 2;
+pub const HOST_MODE_OTHER: u8 = 3;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -108,6 +115,42 @@ pub fn parse_server_port(text: &str) -> u16 {
         .unwrap_or(DEFAULT_SERVER_PORT)
 }
 
+pub fn host_mode_name(code: u8) -> &'static str {
+    match code {
+        HOST_MODE_WIFI => "wifi",
+        HOST_MODE_USB => "usb",
+        HOST_MODE_WEB => "web",
+        _ => "other",
+    }
+}
+
+/// Parse the persisted `mode` field. A valid prefs object without the field
+/// predates connection modes and therefore means MicYou's default, Wi-Fi.
+/// Invalid/partially written JSON returns `None` so callers keep the last
+/// known mode instead of briefly treating a non-Wi-Fi host as Wi-Fi.
+pub fn parse_host_mode(text: &str) -> Option<u8> {
+    let value = serde_json::from_str::<Value>(text).ok()?;
+    if !value.is_object() {
+        return None;
+    }
+    let Some(mode) = value.get("mode") else {
+        return Some(HOST_MODE_WIFI);
+    };
+    let mode = mode.as_str()?.trim().to_ascii_lowercase();
+    Some(match mode.as_str() {
+        "wifi" => HOST_MODE_WIFI,
+        "usb" => HOST_MODE_USB,
+        "web" => HOST_MODE_WEB,
+        _ => HOST_MODE_OTHER,
+    })
+}
+
+pub fn current_host_mode() -> Option<u8> {
+    std::fs::read_to_string(server_prefs_path())
+        .ok()
+        .and_then(|text| parse_host_mode(&text))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,5 +202,32 @@ mod tests {
         std::fs::write(&path, r#"{"port": 19001, "mode": "wifi"}"#).unwrap();
         assert_eq!(read_server_port_from(&path), 19001);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn parses_host_mode_and_defaults_only_valid_old_prefs_to_wifi() {
+        assert_eq!(parse_host_mode(r#"{"mode":"wifi","port":9000}"#), Some(HOST_MODE_WIFI));
+        assert_eq!(parse_host_mode(r#"{"mode":"usb"}"#), Some(HOST_MODE_USB));
+        assert_eq!(parse_host_mode(r#"{"mode":"web"}"#), Some(HOST_MODE_WEB));
+        assert_eq!(parse_host_mode(r#"{"mode":" WEB "}"#), Some(HOST_MODE_WEB));
+        assert_eq!(parse_host_mode(r#"{"mode":"custom"}"#), Some(HOST_MODE_OTHER));
+        assert_eq!(parse_host_mode(r#"{"port":8554}"#), Some(HOST_MODE_WIFI));
+        assert_eq!(parse_host_mode(""), None);
+        assert_eq!(parse_host_mode("{\"mode\":\"us"), None);
+        assert_eq!(parse_host_mode("[]"), None);
+        assert_eq!(parse_host_mode(r#"{"mode":7}"#), None);
+        assert_eq!(parse_host_mode(r#"{"mode":null}"#), None);
+        assert_eq!(host_mode_name(HOST_MODE_WIFI), "wifi");
+        assert_eq!(host_mode_name(HOST_MODE_USB), "usb");
+        assert_eq!(host_mode_name(HOST_MODE_WEB), "web");
+        assert_eq!(host_mode_name(HOST_MODE_OTHER), "other");
+    }
+
+    #[test]
+    fn missing_server_file_has_no_mode_observation() {
+        let missing = std::env::temp_dir().join("fm-dongle-missing-mode-server.json");
+        let _ = std::fs::remove_file(&missing);
+        assert_eq!(read_server_port_from(&missing), DEFAULT_SERVER_PORT);
+        assert_eq!(std::fs::read_to_string(&missing).ok(), None);
     }
 }

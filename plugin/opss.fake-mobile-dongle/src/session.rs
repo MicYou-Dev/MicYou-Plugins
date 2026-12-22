@@ -12,6 +12,7 @@ use crate::resampler::StereoResampler;
 use crate::ring::SampleRing;
 use crate::status::{
     Shared, PHASE_CONNECTING, PHASE_ERROR, PHASE_STANDBY, PHASE_STARTING, PHASE_STREAMING,
+    PHASE_WIFI_ONLY,
 };
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -48,6 +49,21 @@ fn run_session(config: Config, shared: Arc<Shared>, stop: Arc<AtomicBool>) {
     let mut ever_connected = false;
 
     while !stop.load(Ordering::Acquire) {
+        // The virtual source is strictly Wi-Fi mode only. In USB or Web mode
+        // it must not probe the loopback listener, hold a microphone or keep
+        // a session alive: park the thread and wait until Wi-Fi returns.
+        if shared.host_mode() != config::HOST_MODE_WIFI {
+            shared.set_phase(PHASE_WIFI_ONLY);
+            shared.clear_error();
+            attempts = 0;
+            while !stop.load(Ordering::Acquire)
+                && shared.host_mode() != config::HOST_MODE_WIFI
+            {
+                thread::sleep(STANDBY_POLL);
+            }
+            continue;
+        }
+
         // Real phone priority. While we are connected this flag is also true
         // because it includes our own session, so it is only consulted here,
         // before we attempt to connect.
@@ -95,6 +111,14 @@ fn run_session(config: Config, shared: Arc<Shared>, stop: Arc<AtomicBool>) {
                 shared.set_phase(PHASE_ERROR);
                 shared.set_error(error);
                 break;
+            }
+            ConnectedEnd::ModeChanged => {
+                // Switching away from Wi-Fi closes the virtual connection
+                // immediately; the next iteration parks in PHASE_WIFI_ONLY
+                // without touching the host or the microphone.
+                shared.set_phase(PHASE_WIFI_ONLY);
+                shared.clear_error();
+                attempts = 0;
             }
             ConnectedEnd::Network(_error) => {
                 shared.set_phase(PHASE_CONNECTING);
@@ -201,6 +225,7 @@ enum ConnectedEnd {
     Stopped,
     Network(String),
     Capture(String),
+    ModeChanged,
 }
 
 fn writer_lock(writer: &Arc<Mutex<TcpStream>>) -> MutexGuard<'_, TcpStream> {
@@ -274,6 +299,9 @@ fn run_connected(
     shared: &Arc<Shared>,
     session_stop: &Arc<AtomicBool>,
 ) -> ConnectedEnd {
+    if shared.host_mode() != config::HOST_MODE_WIFI {
+        return ConnectedEnd::ModeChanged;
+    }
     let reader_socket = match stream.try_clone() {
         Ok(clone) => clone,
         Err(error) => return ConnectedEnd::Network(format!("cannot clone TCP stream: {error}")),
@@ -321,6 +349,9 @@ fn run_connected(
         if session_stop.load(Ordering::Acquire) {
             break;
         }
+        if shared.host_mode() != config::HOST_MODE_WIFI {
+            break;
+        }
         if shared.capture_failed.load(Ordering::Acquire) || capture_handle.is_finished() {
             break;
         }
@@ -334,6 +365,7 @@ fn run_connected(
 
     if !shared.capture_active.load(Ordering::Acquire) {
         let stopped = session_stop.load(Ordering::Acquire);
+        let mode_changed = shared.host_mode() != config::HOST_MODE_WIFI;
         capture_stop.store(true, Ordering::Release);
         let _ = capture_handle.join();
         shared.capture_active.store(false, Ordering::Release);
@@ -341,12 +373,23 @@ fn run_connected(
         if stopped {
             return ConnectedEnd::Stopped;
         }
+        if mode_changed {
+            return ConnectedEnd::ModeChanged;
+        }
         let error = shared.error_text();
         return ConnectedEnd::Capture(if error.is_empty() {
             "Failed to start audio capture".to_string()
         } else {
             error
         });
+    }
+
+    if shared.host_mode() != config::HOST_MODE_WIFI {
+        capture_stop.store(true, Ordering::Release);
+        let _ = capture_handle.join();
+        shared.capture_active.store(false, Ordering::Release);
+        stop_connection(&writer, &conn_stop, Some(reader));
+        return ConnectedEnd::ModeChanged;
     }
 
     let input_rate = shared.capture_rate.load(Ordering::Acquire);
@@ -405,6 +448,9 @@ fn stream_loop(
     loop {
         if session_stop.load(Ordering::Acquire) {
             return ConnectedEnd::Stopped;
+        }
+        if shared.host_mode() != config::HOST_MODE_WIFI {
+            return ConnectedEnd::ModeChanged;
         }
         if shared.capture_failed.load(Ordering::Acquire) || capture_handle.is_finished() {
             let error = shared.error_text();
@@ -604,5 +650,31 @@ mod tests {
         let error = connect_and_handshake(port).err().expect("must fail");
         assert!(error.contains("unexpected handshake reply"), "{error}");
         server.join().unwrap();
+    }
+
+    #[test]
+    fn non_wifi_host_parks_without_opening_a_connection_or_microphone() {
+        let shared = crate::status::shared();
+        shared
+            .host_mode
+            .store(crate::config::HOST_MODE_USB, Ordering::Release);
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker = thread::spawn({
+            let shared = shared.clone();
+            let stop = stop.clone();
+            move || run_session(Config::default(), shared, stop)
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while shared.phase() != PHASE_WIFI_ONLY && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(shared.phase(), PHASE_WIFI_ONLY);
+        assert_eq!(shared.host_mode(), crate::config::HOST_MODE_USB);
+        assert_eq!(shared.reconnects.load(Ordering::Relaxed), 0);
+        assert_eq!(shared.frames_sent.load(Ordering::Relaxed), 0);
+        assert!(!shared.capture_active.load(Ordering::Acquire));
+        stop.store(true, Ordering::Release);
+        worker.join().unwrap();
+        assert_eq!(shared.phase(), crate::status::PHASE_STOPPED);
     }
 }

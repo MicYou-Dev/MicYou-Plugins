@@ -186,10 +186,10 @@
   var TEXT = {
     en: {
       subtitle: "Local microphone → MicYou DSP",
-      chipStopped: "Not connected", chipConnecting: "Waiting", chipStarting: "Opening", chipStreaming: "Connected", chipStandby: "Standby", chipError: "Error",
-      titleStopped: "Stopped", titleConnecting: "Waiting for MicYou", titleStarting: "Opening microphone", titleStreaming: "Streaming to MicYou", titleStandby: "Real phone in use", titleError: "Capture failed",
-      descStopped: "Press Start to connect.", descConnecting: "Start MicYou in Wi-Fi mode.", descStarting: "",
-      descStreaming: "MicYou is processing this microphone.", descStandby: "Resumes when the real phone disconnects.", descError: "Fix the input device, then press Start.",
+      chipStopped: "Not connected", chipConnecting: "Waiting", chipStarting: "Opening", chipStreaming: "Connected", chipStandby: "Standby", chipError: "Error", chipWifiOnly: "Wi-Fi only",
+      titleStopped: "Stopped", titleConnecting: "Waiting for MicYou", titleStarting: "Opening microphone", titleStreaming: "Streaming to MicYou", titleStandby: "Real phone in use", titleError: "Capture failed", titleWifiOnly: "Use Wi-Fi mode",
+      descStopped: "Wi-Fi mode only. Press Start to connect.", descConnecting: "Start MicYou in Wi-Fi mode.", descStarting: "",
+      descStreaming: "MicYou is processing this microphone.", descStandby: "Resumes when the real phone disconnects.", descError: "Wi-Fi mode only. Fix the input device, then press Start.", descWifiOnly: "Only works in Wi-Fi mode.",
       errUnknown: "Audio capture stopped unexpectedly.",
       mMic: "Microphone", mCapture: "Capture", mOutput: "Output", mFrames: "Frames sent", mDropped: "Dropped frames", mUnderrun: "Padded frames",
       btnStart: "Start", btnStop: "Stop", btnWorking: "Working…",
@@ -201,10 +201,10 @@
     },
     zh: {
       subtitle: "本机麦克风 → MicYou DSP",
-      chipStopped: "未连接", chipConnecting: "等待", chipStarting: "打开中", chipStreaming: "已连接", chipStandby: "待机", chipError: "失败",
-      titleStopped: "已停止", titleConnecting: "等待 MicYou", titleStarting: "正在打开麦克风", titleStreaming: "正在推流", titleStandby: "真实手机优先", titleError: "采集失败",
-      descStopped: "点击开始接入 MicYou。", descConnecting: "请以 Wi-Fi 模式启动 MicYou。", descStarting: "",
-      descStreaming: "宿主正在处理本机麦克风。", descStandby: "真实手机断开后自动恢复。", descError: "修复后点击开始重试。",
+      chipStopped: "未连接", chipConnecting: "等待", chipStarting: "打开中", chipStreaming: "已连接", chipStandby: "待机", chipError: "失败", chipWifiOnly: "仅限 Wi-Fi",
+      titleStopped: "已停止", titleConnecting: "等待 MicYou", titleStarting: "正在打开麦克风", titleStreaming: "正在推流", titleStandby: "真实手机优先", titleError: "采集失败", titleWifiOnly: "请使用 Wi-Fi 模式",
+      descStopped: "仅支持 Wi-Fi 模式，点击开始接入。", descConnecting: "请以 Wi-Fi 模式启动 MicYou。", descStarting: "",
+      descStreaming: "宿主正在处理本机麦克风。", descStandby: "真实手机断开后自动恢复。", descError: "仅支持 Wi-Fi 模式。修复后点击开始重试。", descWifiOnly: "虚拟源仅支持 Wi-Fi 模式。",
       errUnknown: "音频采集意外停止。",
       mMic: "麦克风", mCapture: "采集", mOutput: "输出", mFrames: "已发送帧", mDropped: "丢弃帧", mUnderrun: "补零帧",
       btnStart: "开始", btnStop: "停止", btnWorking: "处理中…",
@@ -216,7 +216,7 @@
     }
   };
 
-  var PHASES = ["stopped", "connecting", "starting", "streaming", "standby", "error"];
+  var PHASES = ["stopped", "connecting", "starting", "streaming", "standby", "error", "wifi_only"];
   var ZH = (navigator.language || "").toLowerCase().indexOf("zh") === 0;
   var cfg = {};
   var loaded = false;
@@ -321,7 +321,8 @@
       starting: { title: "titleStarting", desc: "descStarting", chip: "chipStarting", dot: "warn", orb: "warn" },
       streaming: { title: "titleStreaming", desc: "descStreaming", chip: "chipStreaming", dot: "on", orb: "on" },
       standby: { title: "titleStandby", desc: "descStandby", chip: "chipStandby", dot: "warn", orb: "warn" },
-      error: { title: "titleError", desc: "descError", chip: "chipError", dot: "err", orb: "err" }
+      error: { title: "titleError", desc: "descError", chip: "chipError", dot: "err", orb: "err" },
+      wifi_only: { title: "titleWifiOnly", desc: "descWifiOnly", chip: "chipWifiOnly", dot: "warn", orb: "warn" }
     }[phase] || { title: "titleStopped", desc: "descStopped", chip: "chipStopped", dot: "", orb: "" };
   }
 

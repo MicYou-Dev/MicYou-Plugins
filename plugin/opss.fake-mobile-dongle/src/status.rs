@@ -12,6 +12,8 @@ pub const PHASE_STARTING: u8 = 2;
 pub const PHASE_STREAMING: u8 = 3;
 pub const PHASE_STANDBY: u8 = 4;
 pub const PHASE_ERROR: u8 = 5;
+/// The host is not in Wi-Fi mode; the session is parked without connecting.
+pub const PHASE_WIFI_ONLY: u8 = 6;
 
 pub fn phase_name(phase: u8) -> &'static str {
     match phase {
@@ -21,6 +23,7 @@ pub fn phase_name(phase: u8) -> &'static str {
         PHASE_STREAMING => "streaming",
         PHASE_STANDBY => "standby",
         PHASE_ERROR => "error",
+        PHASE_WIFI_ONLY => "wifi_only",
         _ => "stopped",
     }
 }
@@ -35,6 +38,8 @@ pub struct StatusText {
 
 pub struct Shared {
     pub phase: AtomicU8,
+    /// Last observed MicYou connection mode (see `config::HOST_MODE_*`).
+    pub host_mode: AtomicU8,
     pub capture_rate: AtomicU32,
     pub capture_channels: AtomicU32,
     pub capture_active: AtomicBool,
@@ -56,6 +61,7 @@ pub struct Shared {
 pub fn shared() -> Arc<Shared> {
     Arc::new(Shared {
         phase: AtomicU8::new(PHASE_STOPPED),
+        host_mode: AtomicU8::new(crate::config::HOST_MODE_WIFI),
         capture_rate: AtomicU32::new(0),
         capture_channels: AtomicU32::new(0),
         capture_active: AtomicBool::new(false),
@@ -79,6 +85,10 @@ impl Shared {
 
     pub fn phase(&self) -> u8 {
         self.phase.load(Ordering::Acquire)
+    }
+
+    pub fn host_mode(&self) -> u8 {
+        self.host_mode.load(Ordering::Acquire)
     }
 
     fn text(&self) -> MutexGuard<'_, StatusText> {
@@ -105,6 +115,8 @@ impl Shared {
     /// device observation which is refreshed by the engine tick.
     pub fn reset_runtime(&self) {
         self.set_phase(PHASE_STOPPED);
+        self.host_mode
+            .store(crate::config::HOST_MODE_WIFI, Ordering::Release);
         self.capture_rate.store(0, Ordering::Relaxed);
         self.capture_channels.store(0, Ordering::Relaxed);
         self.capture_active.store(false, Ordering::Release);
@@ -143,6 +155,7 @@ mod tests {
         assert_eq!(phase_name(PHASE_STREAMING), "streaming");
         assert_eq!(phase_name(PHASE_STANDBY), "standby");
         assert_eq!(phase_name(PHASE_ERROR), "error");
+        assert_eq!(phase_name(PHASE_WIFI_ONLY), "wifi_only");
         assert_eq!(phase_name(255), "stopped");
     }
 
@@ -150,6 +163,9 @@ mod tests {
     fn reset_clears_counters_and_text() {
         let shared = shared();
         shared.set_phase(PHASE_STREAMING);
+        shared
+            .host_mode
+            .store(crate::config::HOST_MODE_WEB, Ordering::Relaxed);
         shared.frames_sent.store(123, Ordering::Relaxed);
         shared.set_error("boom");
         shared.set_capture_device("Mic");
@@ -160,5 +176,6 @@ mod tests {
         assert_eq!(shared.error_text(), "");
         assert_eq!(shared.text().capture_device, "");
         assert!(shared.external_present.load(Ordering::Relaxed));
+        assert_eq!(shared.host_mode(), crate::config::HOST_MODE_WIFI);
     }
 }
